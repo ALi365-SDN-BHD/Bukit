@@ -70,8 +70,8 @@ internal static class VariantRenderAssetPlanner
                 !I18nOutputLayout.IsRootLanguageVariant(context.Config)
                     ? scope
                     : null,
-            // shortcut: rootOnlyStatic filters non-root language variants; if defaultLanguageInSubdir:true needs root placement, copy in FinalizeMultiLanguageOutputsAsync.
-            OmittedRootOnlyStatic: I18nOutputLayout.For(context.Config.Site) is { IsMultilingual: true } layout &&
+            // shortcut: rootOnlyStatic filters non-root language variants in root-layout builds; if defaultLanguageInSubdir:true needs root placement, copy in FinalizeMultiLanguageOutputsAsync.
+            OmittedRootOnlyStatic: I18nOutputLayout.For(context.Config.Site) is { IsRootLayout: true } layout &&
                 !layout.IsRootLanguage(context.Config.Site.Language) &&
                 context.Config.Theme.RootOnlyStatic.Count > 0
                     ? context.Config.Theme.RootOnlyStatic

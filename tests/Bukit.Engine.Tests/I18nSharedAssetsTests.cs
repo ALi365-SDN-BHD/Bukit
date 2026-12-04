@@ -609,6 +609,67 @@ public sealed class I18nSharedAssetsTests
         }
     }
 
+    [Fact]
+    public async Task SharingEnabledWithIncludeMediaAndImageProcessing_KeepsResponsiveSrcsetAndWebpPicture()
+    {
+        using var site = CreateSite();
+        WriteSite(site, enabled: true, clean: true, includeMedia: true);
+        WriteJpeg(Path.Combine(site.Root, "media-cache", "shared-hero.jpg"), 1000, 500);
+        WriteJpeg(Path.Combine(site.Root, "media-cache", "zh-only.jpg"), 1000, 500);
+        site.Sandbox.Write("content/en/story.md", """
+            ---
+            title: English Story
+            collection: page
+            language: en
+            ---
+            ![Shared](/assets/uploads/shared-hero.jpg)
+            """);
+        site.Sandbox.Write("content/zh/story.md", """
+            ---
+            title: Chinese Story
+            collection: page
+            language: zh-CN
+            ---
+            ![Shared](/assets/uploads/shared-hero.jpg)
+            ![OnlyZH](/assets/uploads/zh-only.jpg)
+            """);
+        var config = site.Config with
+        {
+            Content = site.Config.Content with
+            {
+                Media = new MediaConfig
+                {
+                    DownloadToLocal = true,
+                    DownloadDir = "media-cache"
+                }
+            },
+            Theme = site.Config.Theme with
+            {
+                Images = new ImageOptimizationConfig
+                {
+                    Enabled = true,
+                    Formats = ["webp"],
+                    Sizes = [640]
+                }
+            }
+        };
+
+        await new SiteEngine(new RecordingLogger()).BuildAsync(config, site.Root, new ConfigOverrides { Clean = true, Incremental = false });
+
+        Assert.True(File.Exists(Path.Combine(site.Output, "assets", "uploads", "shared-hero.jpg")));
+        Assert.True(File.Exists(Path.Combine(site.Output, "assets", "uploads", "shared-hero-640w.jpg")));
+        Assert.True(File.Exists(Path.Combine(site.Output, "assets", "uploads", "shared-hero-640w.webp")));
+        Assert.False(File.Exists(Path.Combine(site.Output, "zh-CN", "assets", "uploads", "shared-hero.jpg")));
+        Assert.True(File.Exists(Path.Combine(site.Output, "zh-CN", "assets", "uploads", "zh-only.jpg")));
+
+        var zhHtml = File.ReadAllText(Path.Combine(site.Output, "zh-CN", "story", "index.html"));
+        Assert.Contains("src=\"/assets/uploads/shared-hero.jpg\"", zhHtml, StringComparison.Ordinal);
+        Assert.Contains("/assets/uploads/shared-hero-640w.jpg 640w", zhHtml, StringComparison.Ordinal);
+        Assert.Contains("<picture>", zhHtml, StringComparison.Ordinal);
+        Assert.Contains("/assets/uploads/shared-hero-640w.webp", zhHtml, StringComparison.Ordinal);
+        Assert.Contains("src=\"/zh-CN/assets/uploads/zh-only.jpg\"", zhHtml, StringComparison.Ordinal);
+    }
+
     private static SiteBuilder CreateSite()
     {
         var site = new SiteBuilder("i18n-site");

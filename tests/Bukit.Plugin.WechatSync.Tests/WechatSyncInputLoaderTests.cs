@@ -35,6 +35,22 @@ public sealed class WechatSyncInputLoaderTests : IDisposable
     }
 
     [Fact]
+    public async Task LoadAsync_VariantManifestWithNonRootBaseUrl_DoesNotDoubleLanguagePrefix()
+    {
+        var outputDir = Path.Combine(_rootDir, "dist-zh");
+        var path = Path.Combine(outputDir, "content/about/index.html.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        WriteManifest(outputDir, "/docs/zh-CN/content/about/index.html.json", "/about/");
+        File.WriteAllText(path, ContentJson(body: "<p>about zh</p>", route: "/zh-CN/about/"));
+
+        var context = await LoadAsync(outputDir, baseUrl: "/docs/zh-CN/");
+
+        var routed = Assert.Single(context.Routed);
+        Assert.Equal("/about/", routed.Route.Url);
+        Assert.Equal("https://example.com/docs/zh-CN/about/", WechatSyncHelpers.CombineAbsoluteUrl("https://example.com", "/docs/zh-CN/", routed.Route.Url));
+    }
+
+    [Fact]
     public async Task LoadAsync_RejectsJsonRepresentationEscapingOutputDirectory()
     {
         var outputDir = Path.Combine(_rootDir, "dist");

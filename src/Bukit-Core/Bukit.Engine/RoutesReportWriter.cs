@@ -94,7 +94,8 @@ internal sealed class RoutesReportWriter : IBuildReportWriter
             return string.Empty;
         }
 
-        return BuildReporter.NormalizePath(I18nOutputLayout.CombineRelative(outputPrefix, normalized));
+        var prefix = outputPrefix.Trim('/');
+        return string.IsNullOrEmpty(prefix) ? normalized : $"{prefix}/{normalized}";
     }
 
     private static string BuildPluginRouteUrl(string outputPath)

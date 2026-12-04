@@ -133,7 +133,8 @@ internal sealed partial class VariantBuildPipeline
         AssetPipeline.SetSharedAssetPluginData(
             context,
             routePipelineResult.PluginContext,
-            assetPipelinePreparation.OutputPlan.OmittedSharedItems);
+            assetPipelinePreparation.OutputPlan.OmittedSharedItems,
+            media?.SharedMediaDestinations);
 
         I18nReservedPrefixGuard.ValidateAssetPlan(context.Config, assetPipelinePreparation.OutputPlan.Items);
 

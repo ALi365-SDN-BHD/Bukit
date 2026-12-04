@@ -107,13 +107,26 @@ internal sealed class DefaultContentProjectionWriter : IContentProjectionWriter
                         : I18nRootProjectionPath.CombineBaseUrl("/" + languagePrefix, document.Route.Url);
                     var graphRoute = context.ListRouteGraph?.FindByOutputPath(document.Route.OutputPath);
                     string? titleOverride = null;
+                    string? summaryOverride = null;
                     if (graphRoute is { Kind: ListRouteKind.TaxonomyIndex or ListRouteKind.TaxonomyTermPage, RouteMetadataApplied: true })
                     {
                         var pagination = ListPageMetadataBuilder.BuildPagination(graphRoute);
-                        var resolvedTitle = ListPageMetadataBuilder.BuildTitle(graphRoute, pagination, context.Config.Site.Language);
-                        if (!string.IsNullOrWhiteSpace(resolvedTitle))
+                        if (!string.IsNullOrWhiteSpace(graphRoute.Title))
                         {
-                            titleOverride = resolvedTitle;
+                            var resolvedTitle = ListPageMetadataBuilder.BuildTitle(graphRoute, pagination, context.Config.Site.Language);
+                            if (!string.IsNullOrWhiteSpace(resolvedTitle))
+                            {
+                                titleOverride = resolvedTitle;
+                            }
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(graphRoute.Summary))
+                        {
+                            var resolvedSummary = ListPageMetadataBuilder.BuildSummary(graphRoute, pagination, context.Config.Site.Language);
+                            if (!string.IsNullOrWhiteSpace(resolvedSummary))
+                            {
+                                summaryOverride = resolvedSummary;
+                            }
                         }
                     }
 
@@ -127,7 +140,8 @@ internal sealed class DefaultContentProjectionWriter : IContentProjectionWriter
                         languageFallback,
                         timeZone,
                         publicRoute,
-                        titleOverride);
+                        titleOverride,
+                        summaryOverride);
                 })
                 .ToArray();
         }
@@ -228,7 +242,8 @@ internal sealed record ContentProjectionDocumentContext(
     string? LanguageFallback = null,
     TimeZoneInfo? TimeZone = null,
     string? PublicRoute = null,
-    string? TitleOverride = null)
+    string? TitleOverride = null,
+    string? SummaryOverride = null)
 {
     /// <summary>The page language, or the site language for an undetermined page of a single-language site.</summary>
     internal string Language => ContentLanguageFallback.Resolve(Record.Presentation.Language, LanguageFallback)!;
@@ -255,6 +270,7 @@ internal sealed class JsonContentDocumentProjection : IPublishProjection
         var publicId = PublicContentProjectionPolicy.ResolvePublicId(record, route.Url);
         var publicRoute = context.PublicRoute ?? route.Url;
         var title = context.TitleOverride ?? record.Presentation.Title;
+        var summary = context.SummaryOverride ?? record.Presentation.Summary;
         var path = ContentProjectionPaths.GetContentProjectionBasePath(context.OutputDir, route) + ".json";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var projection = new ContentProjectionDocument(
@@ -263,7 +279,7 @@ internal sealed class JsonContentDocumentProjection : IPublishProjection
             CanonicalUrlKey: publicId,
             Route: publicRoute,
             Title: title,
-            Summary: record.Presentation.Summary,
+            Summary: summary,
             Body: record.Presentation.Body,
             Language: context.Language,
             Type: record.Identity.ContentType,

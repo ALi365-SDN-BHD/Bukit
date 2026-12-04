@@ -58,7 +58,8 @@ internal sealed class AssetPipeline
     internal static void SetSharedAssetPluginData(
         BuildVariantContext variantContext,
         BuildContext pluginContext,
-        IReadOnlyList<AssetOutputItem> omittedSharedItems)
+        IReadOnlyList<AssetOutputItem> omittedSharedItems,
+        IReadOnlyList<string>? sharedMediaDestinations = null)
     {
         if (variantContext.SharedAssets is not { } sharedAssets ||
             I18nOutputLayout.IsRootLanguageVariant(variantContext.Config))
@@ -68,10 +69,12 @@ internal sealed class AssetPipeline
 
         var imageDestinations = omittedSharedItems
             .Where(item => item.Category is AssetOutputCategory.Assets or AssetOutputCategory.Static)
-            .Where(item => item.Destination.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-                           item.Destination.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
-                           item.Destination.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
             .Select(item => item.Destination)
+            .Concat(sharedMediaDestinations ?? [])
+            .Where(destination => destination.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                                  destination.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                                  destination.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            .Distinct(sharedAssets.Comparer)
             .ToArray();
         pluginContext.Set(
             BuildDataKeys.SharedAssets,

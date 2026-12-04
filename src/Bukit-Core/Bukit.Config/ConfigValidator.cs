@@ -137,12 +137,13 @@ public static class ConfigValidator
                 throw new ConfigException($"theme.rootOnlyStatic[{i}] must not be empty.", DiagnosticCode.ConfigInvalidValue);
             }
 
-            if (Path.IsPathRooted(entry) || entry.StartsWith('/') || entry.StartsWith('\\'))
+            var trimmed = entry.Trim();
+            if (Path.IsPathRooted(trimmed) || trimmed.StartsWith('/') || trimmed.StartsWith('\\'))
             {
                 throw new ConfigException($"theme.rootOnlyStatic[{i}] must be a relative path: '{entry}'.", DiagnosticCode.ConfigInvalidValue);
             }
 
-            ProviderValidators.RejectPathTraversal($"theme.rootOnlyStatic[{i}]", entry);
+            ProviderValidators.RejectPathTraversal($"theme.rootOnlyStatic[{i}]", trimmed);
         }
         if (config.Theme.Name is not null)
         {

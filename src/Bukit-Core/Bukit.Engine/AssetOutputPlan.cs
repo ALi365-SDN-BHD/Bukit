@@ -167,7 +167,9 @@ internal sealed class AssetOutputPlan
         {
             items = items
                 .Where(item => item.Category != AssetOutputCategory.Static ||
-                               !MatchesRootOnlyStatic(rootOnlyStatic, item.Destination))
+                               (!MatchesRootOnlyStatic(rootOnlyStatic, item.Destination) &&
+                                !(item.Destination.EndsWith(".html", StringComparison.OrdinalIgnoreCase) &&
+                                  MatchesRootOnlyStatic(rootOnlyStatic, RenderEntry.BuildOutputPathFromStaticHtmlPath(item.Destination)))))
                 .ToArray();
         }
 
@@ -178,10 +180,10 @@ internal sealed class AssetOutputPlan
 
     internal static bool MatchesRootOnlyStatic(IReadOnlyList<string> entries, string relativePath)
     {
-        var normalizedPath = relativePath.Replace('\\', '/').TrimStart('/');
+        var normalizedPath = NormalizeStaticMatchPath(relativePath);
         foreach (var raw in entries)
         {
-            var normalizedEntry = raw.Trim().Replace('\\', '/').TrimStart('/');
+            var normalizedEntry = NormalizeStaticMatchPath(raw);
             if (string.IsNullOrEmpty(normalizedEntry))
             {
                 continue;
@@ -202,6 +204,17 @@ internal sealed class AssetOutputPlan
         }
 
         return false;
+    }
+
+    private static string NormalizeStaticMatchPath(string path)
+    {
+        var normalized = path.Trim().Replace('\\', '/');
+        while (normalized.StartsWith("./", StringComparison.Ordinal))
+        {
+            normalized = normalized[2..];
+        }
+
+        return normalized.TrimStart('/');
     }
 
     private static bool ShouldOmitShared(AssetOutputItem item)

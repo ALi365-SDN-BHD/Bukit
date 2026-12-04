@@ -236,10 +236,54 @@ public sealed class StaticFileServiceTests : IDisposable
             Bukit.Config.ConfigValidator.Validate(Bukit.Config.ConfigLoader.Load(Path.Combine(site.Root, "site.yaml"))));
 
         var badAbsolute = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
-            .Replace("../secret.txt", "/404.html", StringComparison.Ordinal);
+            .Replace("../secret.txt", " /404.html", StringComparison.Ordinal);
         File.WriteAllText(Path.Combine(site.Root, "site.yaml"), badAbsolute);
         Assert.Throws<Bukit.Shared.ConfigException>(() =>
             Bukit.Config.ConfigValidator.Validate(Bukit.Config.ConfigLoader.Load(Path.Combine(site.Root, "site.yaml"))));
+
+        Assert.True(AssetOutputPlan.MatchesRootOnlyStatic(["./404.html"], "404.html"));
+    }
+
+    [Fact]
+    public async Task RootOnlyStatic_DoesNotDropFilesWhenDefaultLanguageInSubdirIsTrue()
+    {
+        using var site = new Infrastructure.SiteBuilder("i18n-site");
+        var siteYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            + "  rootOnlyStatic:\n    - 404.html\n";
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
+        site.Sandbox.Write("static/404.html", "<html><body>404</body></html>");
+
+        await site.BuildAsync(clean: true);
+
+        Assert.True(File.Exists(Path.Combine(site.Output, "en", "404.html")));
+        Assert.True(File.Exists(Path.Combine(site.Output, "zh-CN", "404.html")));
+    }
+
+    [Fact]
+    public async Task RootOnlyStatic_WithStaticTemplate_NeitherRendersNorLeaksRawHtmlInNonRootVariant()
+    {
+        using var site = new Infrastructure.SiteBuilder("i18n-site");
+        var siteYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal)
+            + """
+                staticTemplate: pages/static.html
+                rootOnlyStatic:
+                  - legacy-a.html
+                  - legacy-b/
+              """;
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
+        site.Sandbox.Write("layouts/pages/static.html", "<main>{{ page.content }}</main>");
+        site.Sandbox.Write("static/legacy-a.html", "<p>Legacy A</p>");
+        site.Sandbox.Write("static/legacy-b.html", "<p>Legacy B</p>");
+
+        await site.BuildAsync(clean: true);
+
+        Assert.True(File.Exists(Path.Combine(site.Output, "legacy-a", "index.html")));
+        Assert.True(File.Exists(Path.Combine(site.Output, "legacy-b", "index.html")));
+        Assert.False(File.Exists(Path.Combine(site.Output, "zh-CN", "legacy-a", "index.html")));
+        Assert.False(File.Exists(Path.Combine(site.Output, "zh-CN", "legacy-a.html")));
+        Assert.False(File.Exists(Path.Combine(site.Output, "zh-CN", "legacy-b", "index.html")));
+        Assert.False(File.Exists(Path.Combine(site.Output, "zh-CN", "legacy-b.html")));
     }
 
     public void Dispose()

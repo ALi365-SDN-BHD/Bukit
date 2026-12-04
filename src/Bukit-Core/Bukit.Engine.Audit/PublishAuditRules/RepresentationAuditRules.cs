@@ -268,11 +268,6 @@ internal static class RepresentationAuditRules
             }
 
             // Variant audit: document.RouteUrl is variant-relative, actual carries the language root.
-            if (string.Equals(CombinePrefix(normalizedBaseUrl, normalizedExpected), normalizedActual, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
             var lastSegment = normalizedBaseUrl.Trim('/').Split('/')[^1];
             if (!string.IsNullOrEmpty(document.Language) &&
                 string.Equals(lastSegment, document.Language.Trim(), StringComparison.OrdinalIgnoreCase) &&

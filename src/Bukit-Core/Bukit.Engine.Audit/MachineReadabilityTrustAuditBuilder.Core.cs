@@ -48,7 +48,9 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             .GroupBy(x => x.Identity.Id, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(x => x.Key, x => x.ToArray(), StringComparer.OrdinalIgnoreCase);
         var trustRequirements = TrustAuditRequirements.From(ContentModelSchemaFactory.FromConfig(config));
-        var feedWindowRoutes = BuildFeedWindowRoutes(config, seoIndex, recordsById, documentsByOutputPath);
+        var feedWindowRoutes = paths.Rss is not null || paths.Atom is not null || paths.JsonFeed is not null
+            ? BuildFeedWindowRoutes(config, seoIndex, recordsById, documentsByOutputPath)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var searchActionExpected = config.Site.Seo.Enabled &&
                                    config.Site.Seo.Schema.SearchAction &&
                                    !string.IsNullOrWhiteSpace(config.Site.Search.Route);

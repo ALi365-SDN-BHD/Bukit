@@ -76,7 +76,7 @@ public static class WechatSyncInputLoader
 
             ValidateContent(content, jsonUrl, jsonPath);
 
-            var routeUrl = string.IsNullOrWhiteSpace(content.Route) ? document.Route : content.Route;
+            var routeUrl = ResolveRouteUrl(document.Route, content.Route, baseUrl);
             var htmlUrl = document.Representations
                 .FirstOrDefault(x => x.Kind.Equals("html", StringComparison.OrdinalIgnoreCase))
                 ?.Url;
@@ -208,6 +208,33 @@ public static class WechatSyncInputLoader
         }
 
         return full;
+    }
+
+    private static string ResolveRouteUrl(string manifestRoute, string? contentRoute, string baseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(contentRoute))
+        {
+            return manifestRoute;
+        }
+
+        // Avoid doubling the language segment when a variant manifest (baseUrl ending in /<lang>)
+        // pairs with a language-prefixed content projection route (/<lang>/...).
+        var baseSegments = baseUrl.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (baseSegments.Length > 0 && !string.IsNullOrWhiteSpace(manifestRoute))
+        {
+            var lastSegment = baseSegments[^1];
+            var normalizedContent = "/" + contentRoute.Trim().Trim('/') + "/";
+            var normalizedManifest = manifestRoute.Trim() == "/" ? "/" : "/" + manifestRoute.Trim().Trim('/') + "/";
+            var expectedPrefixed = normalizedManifest == "/"
+                ? $"/{lastSegment}/"
+                : $"/{lastSegment}{normalizedManifest}";
+            if (string.Equals(normalizedContent, expectedPrefixed, StringComparison.OrdinalIgnoreCase))
+            {
+                return manifestRoute;
+            }
+        }
+
+        return contentRoute;
     }
 
     private static string ResolveHtmlLocatorUrl(string? htmlUrl, string routeUrl, string? siteUrl)

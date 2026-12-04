@@ -373,6 +373,39 @@ public sealed partial class SiteEngineIntegrationTests
 
         using var singleJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(single.Output, "content", "about", "index.html.json")));
         Assert.Equal("/about/", singleJson.RootElement.GetProperty("route").GetString());
+
+        // Multilingual non-root baseUrl keeps language-prefixed projection route and passes both variant and merged publish audits.
+        using var multiSubpath = new Infrastructure.SiteBuilder("i18n-site");
+        var multiSubpathYaml = File.ReadAllText(Path.Combine(multiSubpath.Root, "site.yaml"))
+            .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal)
+            .Replace("  defaultLanguage: en", "  defaultLanguage: en\n  baseUrl: \"/docs/\"", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(multiSubpath.Root, "site.yaml"), multiSubpathYaml);
+        multiSubpath.Sandbox.Write("content/zh/about.md", """
+            ---
+            title: Subpath ZH About
+            collection: page
+            language: zh-CN
+            ---
+            Subpath non-root page.
+            """);
+
+        await multiSubpath.BuildAsync(clean: true);
+
+        using var multiSubpathJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(multiSubpath.Output, "zh-CN", "content", "about", "index.html.json")));
+        Assert.Equal("/zh-CN/about/", multiSubpathJson.RootElement.GetProperty("route").GetString());
+        foreach (var auditPath in new[]
+        {
+            Path.Combine(multiSubpath.Output, ".bukit", "publish-audit-report.json"),
+            Path.Combine(multiSubpath.Output, "zh-CN", ".bukit", "publish-audit-report.json")
+        })
+        {
+            using var audit = JsonDocument.Parse(File.ReadAllText(auditPath));
+            var codes = audit.RootElement.GetProperty("issues").EnumerateArray()
+                .Select(issue => issue.GetProperty("code").GetString())
+                .ToList();
+            Assert.DoesNotContain("publish.representation_json_mismatch", codes);
+            Assert.DoesNotContain("publish.representation_markdown_mismatch", codes);
+        }
     }
 
     [Fact, Trait("Category", "Integration")]
@@ -423,11 +456,27 @@ public sealed partial class SiteEngineIntegrationTests
             ---
             Override post.
             """);
+        site.Sandbox.Write("content/en/post-seo-only.md", """
+            ---
+            title: Seo Only Category Post
+            collection: page
+            language: en
+            categories: [Trade]
+            ---
+            Seo-only override post.
+            """);
         site.Sandbox.Write("data-routes/market-watch.md", """
             ---
             route: /categories/market-watch/
             title: "News: Market Watch"
+            summary: "Curated market watch summary."
             seoTitle: "Market Watch Briefs"
+            ---
+            """);
+        site.Sandbox.Write("data-routes/trade.md", """
+            ---
+            route: /categories/trade/
+            seoTitle: "Trade SEO Only"
             ---
             """);
 
@@ -442,7 +491,7 @@ public sealed partial class SiteEngineIntegrationTests
         Assert.Equal("Business news: Policy", plainJson.RootElement.GetProperty("title").GetString());
         Assert.StartsWith("# Business news: Policy", plainMd, StringComparison.Ordinal);
 
-        // With route metadata override: projection aligns with visible page title while explicit seoTitle stays in <title>.
+        // With route metadata title + summary override: projection aligns with visible page title and summary while seoTitle stays in <title>.
         var overrideHtml = File.ReadAllText(Path.Combine(site.Output, "categories", "market-watch", "index.html"));
         using var overrideJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "content", "categories", "market-watch", "index.html.json")));
         var overrideMd = File.ReadAllText(Path.Combine(site.Output, "content", "categories", "market-watch", "index.html.md"));
@@ -450,7 +499,14 @@ public sealed partial class SiteEngineIntegrationTests
         Assert.Contains("property=\"og:title\" content=\"News: Market Watch\"", overrideHtml, StringComparison.Ordinal);
         Assert.Contains("<title>Market Watch Briefs", overrideHtml, StringComparison.Ordinal);
         Assert.Equal("News: Market Watch", overrideJson.RootElement.GetProperty("title").GetString());
+        Assert.Equal("Curated market watch summary.", overrideJson.RootElement.GetProperty("summary").GetString());
         Assert.StartsWith("# News: Market Watch", overrideMd, StringComparison.Ordinal);
+
+        // With seoTitle-only route metadata: projection preserves singularTitlePrefix instead of degrading to raw slug.
+        using var seoOnlyJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "content", "categories", "trade", "index.html.json")));
+        var seoOnlyMd = File.ReadAllText(Path.Combine(site.Output, "content", "categories", "trade", "index.html.md"));
+        Assert.Equal("Business news: Trade", seoOnlyJson.RootElement.GetProperty("title").GetString());
+        Assert.StartsWith("# Business news: Trade", seoOnlyMd, StringComparison.Ordinal);
     }
 
     private sealed class ProjectionFailureStore(CancellationTokenSource? cancel) : IContentBodyStore

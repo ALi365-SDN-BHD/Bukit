@@ -78,14 +78,19 @@ internal static class VariantRouteStage
                 staticRouteTemplate,
                 message => logger.Warn(message),
                 context.Config.Build.PublishDotFiles);
-            if (I18nOutputLayout.For(context.Config.Site) is { IsMultilingual: true } layout &&
+            if (I18nOutputLayout.For(context.Config.Site) is { IsRootLayout: true } layout &&
                 !layout.IsRootLanguage(context.Config.Site.Language) &&
                 context.Config.Theme.RootOnlyStatic.Count > 0)
             {
                 staticEntries = staticEntries
-                    .Where(entry => !AssetOutputPlan.MatchesRootOnlyStatic(
-                        context.Config.Theme.RootOnlyStatic,
-                        entry.Route.OutputPath))
+                    .Where(entry =>
+                        !AssetOutputPlan.MatchesRootOnlyStatic(
+                            context.Config.Theme.RootOnlyStatic,
+                            entry.Route.OutputPath) &&
+                        (entry.SourcePath is null ||
+                         !AssetOutputPlan.MatchesRootOnlyStatic(
+                             context.Config.Theme.RootOnlyStatic,
+                             Path.GetRelativePath(context.StaticDir, entry.SourcePath))))
                     .ToList();
             }
 

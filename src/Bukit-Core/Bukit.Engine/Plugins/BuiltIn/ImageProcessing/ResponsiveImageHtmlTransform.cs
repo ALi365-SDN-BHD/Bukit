@@ -15,7 +15,8 @@ internal sealed partial class ResponsiveImageHtmlTransform(
     AppConfig config,
     string? mediaDownloadDir,
     string baseUrl,
-    ILogger logger) : IHtmlTransform
+    ILogger logger,
+    SharedAssetScope? sharedAssets = null) : IHtmlTransform
 {
     [GeneratedRegex(
         """<!--[\s\S]*?-->|<(?:script|style|template)\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?</(?:script|style|template)\s*>|<picture\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?</picture\s*>|<img(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>""",
@@ -298,9 +299,22 @@ internal sealed partial class ResponsiveImageHtmlTransform(
         }
 
         var prefix = _baseUrl + _mediaUrlBase;
+        var matchedShared = false;
         if (!path.StartsWith(prefix + '/', StringComparison.Ordinal))
         {
-            return false;
+            if (sharedAssets is not { IncludeMedia: true })
+            {
+                return false;
+            }
+
+            var sharedPrefix = BuildPathUtils.NormalizeBaseUrl(sharedAssets.RootBaseUrl).TrimEnd('/') + _mediaUrlBase;
+            if (!path.StartsWith(sharedPrefix + '/', StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            prefix = sharedPrefix;
+            matchedShared = true;
         }
 
         string relative;
@@ -313,6 +327,11 @@ internal sealed partial class ResponsiveImageHtmlTransform(
             return false;
         }
         if (relative.Contains('\\'))
+        {
+            return false;
+        }
+
+        if (matchedShared && !sharedAssets!.Contains(_mediaUrlBase.TrimStart('/') + "/" + relative))
         {
             return false;
         }

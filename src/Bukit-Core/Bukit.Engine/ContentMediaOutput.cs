@@ -17,6 +17,7 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
     private readonly ConcurrentDictionary<(string Id, ContentBodyRef Body), Lazy<Task<ContentBody>>> _bodies = new();
     private readonly ConcurrentDictionary<string, byte> _references = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _sharedReferences = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> _sharedMediaReuseCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _fallbacks = new(StringComparer.Ordinal);
     // Rendered pages that link to each placeholder, recorded while ValidateOutputs rereads them.
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _fallbackPages = new(StringComparer.Ordinal);
@@ -133,6 +134,12 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
                 return value;
         }
     }
+
+    internal IReadOnlyList<string> SharedMediaDestinations
+        => _sharedReferences.Keys
+            .Select(path => _mediaPrefix.TrimStart('/') + "/" + path)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
 
     internal IReadOnlyList<AssetOutputItem> Plan(ILogger logger, CancellationToken cancellationToken)
     {
@@ -289,15 +296,26 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
             return false;
         }
 
+        if (_sharedMediaReuseCache.TryGetValue(relative, out var cached))
+        {
+            return cached;
+        }
+
         var siteRelative = _mediaPrefix.TrimStart('/') + "/" + relative;
         if (!sharedAssets.Contains(siteRelative))
         {
+            _sharedMediaReuseCache.TryAdd(relative, false);
             return false;
         }
 
         var sourcePath = FileWriter.GetSafeFullPath(context.MediaDownloadDir, relative);
         var rootOutputPath = FileWriter.GetSafeFullPath(sharedAssets.OutputRoot, siteRelative);
-        return File.Exists(sourcePath) && File.Exists(rootOutputPath) && FilesEqual(sourcePath, rootOutputPath);
+        var result = File.Exists(rootOutputPath) &&
+            (File.Exists(sourcePath)
+                ? FilesEqual(sourcePath, rootOutputPath)
+                : _validatingPage is not null);
+        _sharedMediaReuseCache.TryAdd(relative, result);
+        return result;
     }
 
     private static bool FilesEqual(string leftPath, string rightPath)
@@ -315,8 +333,8 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
         Span<byte> rightBuffer = stackalloc byte[4096];
         while (true)
         {
-            var leftRead = left.Read(leftBuffer);
-            var rightRead = right.Read(rightBuffer);
+            var leftRead = left.ReadAtLeast(leftBuffer, leftBuffer.Length, throwOnEndOfStream: false);
+            var rightRead = right.ReadAtLeast(rightBuffer, rightBuffer.Length, throwOnEndOfStream: false);
             if (leftRead != rightRead)
             {
                 return false;

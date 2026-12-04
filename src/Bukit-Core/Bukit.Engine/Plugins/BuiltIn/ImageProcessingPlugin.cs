@@ -31,11 +31,13 @@ internal sealed class ImageProcessingPlugin : IBukitPlugin, IAfterBuildAsyncPlug
     public IHtmlTransform CreateHtmlTransform(HtmlTransformPluginContext context)
     {
         context.BuildContext.TryGet(BuildDataKeys.MediaDownloadDir, out var mediaDownloadDir);
+        context.BuildContext.TryGet(BuildDataKeys.SharedAssets, out var sharedAssets);
         return new ResponsiveImageHtmlTransform(
             _config,
             mediaDownloadDir,
             context.BuildContext.BaseUrl,
-            context.BuildContext.Logger);
+            context.BuildContext.Logger,
+            sharedAssets?.Scope);
     }
 
     public async Task AfterBuildAsync(BuildContext context, CancellationToken cancellationToken = default)

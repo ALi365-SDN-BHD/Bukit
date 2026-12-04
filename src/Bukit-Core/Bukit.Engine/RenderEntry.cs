@@ -98,7 +98,7 @@ internal sealed record RenderEntry(
         return "/" + normalized[..^".html".Length] + "/";
     }
 
-    private static string BuildOutputPathFromStaticHtmlPath(string relativePath)
+    internal static string BuildOutputPathFromStaticHtmlPath(string relativePath)
     {
         var normalized = relativePath.Replace('\\', '/');
         if (normalized.Equals("404.html", StringComparison.OrdinalIgnoreCase))
