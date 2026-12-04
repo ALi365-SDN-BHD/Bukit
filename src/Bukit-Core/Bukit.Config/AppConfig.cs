@@ -747,6 +747,10 @@ public sealed record ThemeConfig
     public ScssConfig? Scss { get; init; }
     public ImageOptimizationConfig? Images { get; init; }
     public string ComponentValidation { get; init; } = "off";
+
+    /// <summary>Static paths or prefixes kept only at the output root in multilingual root-layout builds.</summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    internal IReadOnlyList<string> RootOnlyStatic { get; init; } = [];
 }
 
 public sealed record ComponentDefinition

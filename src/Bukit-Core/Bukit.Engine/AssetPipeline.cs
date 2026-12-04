@@ -31,7 +31,8 @@ internal sealed record AssetPipelineContext(
     string? ScssOutputDir = null,
     IReadOnlyList<AssetOutputItem>? ProjectionOutputs = null,
     IReadOnlyList<AssetOutputItem>? MediaOutputs = null,
-    SharedAssetScope? OmittedSharedAssets = null);
+    SharedAssetScope? OmittedSharedAssets = null,
+    IReadOnlyList<string>? OmittedRootOnlyStatic = null);
 
 internal sealed record AssetPipelineResult(
     BuildStageMetrics StageMetrics);

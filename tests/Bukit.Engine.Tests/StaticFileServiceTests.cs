@@ -199,6 +199,49 @@ public sealed class StaticFileServiceTests : IDisposable
         Assert.False(File.Exists(Path.Combine(outputDir, "linked-external", "secret.txt")));
     }
 
+    [Fact]
+    public async Task RootOnlyStatic_KeepsDeclaredStaticFilesOnlyAtRootInMultilingualBuild()
+    {
+        using var site = new Infrastructure.SiteBuilder("i18n-site");
+        var siteYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal)
+            + """
+                rootOnlyStatic:
+                  - 404.html
+                  - insights/legacy-redirect/
+              """;
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
+        site.Sandbox.Write("static/404.html", "<html><body>404</body></html>");
+        site.Sandbox.Write("static/insights/legacy-redirect/index.html", "<html><head><meta http-equiv=\"refresh\" content=\"0;url=/insights/new/\"></head></html>");
+        site.Sandbox.Write("static/per-lang.txt", "copied to all languages");
+
+        await site.BuildAsync(clean: true);
+
+        Assert.True(File.Exists(Path.Combine(site.Output, "404.html")));
+        Assert.False(File.Exists(Path.Combine(site.Output, "zh-CN", "404.html")));
+        Assert.True(File.Exists(Path.Combine(site.Output, "insights", "legacy-redirect", "index.html")));
+        Assert.False(File.Exists(Path.Combine(site.Output, "zh-CN", "insights", "legacy-redirect", "index.html")));
+        Assert.True(File.Exists(Path.Combine(site.Output, "per-lang.txt")));
+        Assert.True(File.Exists(Path.Combine(site.Output, "zh-CN", "per-lang.txt")));
+    }
+
+    [Fact]
+    public void RootOnlyStatic_RejectsTraversalAndAbsolutePaths()
+    {
+        using var site = new Infrastructure.SiteBuilder("i18n-site");
+        var badTraversal = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            + "  rootOnlyStatic:\n    - ../secret.txt\n";
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), badTraversal);
+        Assert.Throws<Bukit.Shared.ConfigException>(() =>
+            Bukit.Config.ConfigValidator.Validate(Bukit.Config.ConfigLoader.Load(Path.Combine(site.Root, "site.yaml"))));
+
+        var badAbsolute = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            .Replace("../secret.txt", "/404.html", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), badAbsolute);
+        Assert.Throws<Bukit.Shared.ConfigException>(() =>
+            Bukit.Config.ConfigValidator.Validate(Bukit.Config.ConfigLoader.Load(Path.Combine(site.Root, "site.yaml"))));
+    }
+
     public void Dispose()
     {
         foreach (var root in _tempRoots)

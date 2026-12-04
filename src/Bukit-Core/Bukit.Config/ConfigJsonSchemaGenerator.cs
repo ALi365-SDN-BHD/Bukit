@@ -177,6 +177,7 @@ public static class ConfigJsonSchemaGenerator
             ("assets", StringSchema()),
             ("static", StringSchema()),
             ("staticTemplate", StringSchema()),
+            ("rootOnlyStatic", StringArraySchema()),
             ("params", Obj(("type", "object"), ("additionalProperties", true))),
             ("shortcodes", StringMapSchema()),
             ("components", Obj(("type", "object"), ("additionalProperties", ComponentDefinitionSchema()))),

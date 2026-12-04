@@ -129,6 +129,21 @@ public static class ConfigValidator
         ProviderValidators.RejectPathTraversal("theme.layouts", config.Theme.Layouts);
         ProviderValidators.RejectPathTraversal("theme.assets", config.Theme.Assets);
         ProviderValidators.RejectPathTraversal("theme.static", config.Theme.Static);
+        for (var i = 0; i < config.Theme.RootOnlyStatic.Count; i++)
+        {
+            var entry = config.Theme.RootOnlyStatic[i];
+            if (string.IsNullOrWhiteSpace(entry))
+            {
+                throw new ConfigException($"theme.rootOnlyStatic[{i}] must not be empty.", DiagnosticCode.ConfigInvalidValue);
+            }
+
+            if (Path.IsPathRooted(entry) || entry.StartsWith('/') || entry.StartsWith('\\'))
+            {
+                throw new ConfigException($"theme.rootOnlyStatic[{i}] must be a relative path: '{entry}'.", DiagnosticCode.ConfigInvalidValue);
+            }
+
+            ProviderValidators.RejectPathTraversal($"theme.rootOnlyStatic[{i}]", entry);
+        }
         if (config.Theme.Name is not null)
         {
             ProviderValidators.RejectPathTraversal("theme.name", config.Theme.Name);

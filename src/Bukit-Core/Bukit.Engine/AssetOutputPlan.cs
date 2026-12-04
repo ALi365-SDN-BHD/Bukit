@@ -163,9 +163,45 @@ internal sealed class AssetOutputPlan
             items = [.. kept];
         }
 
+        if (context.OmittedRootOnlyStatic is { Count: > 0 } rootOnlyStatic)
+        {
+            items = items
+                .Where(item => item.Category != AssetOutputCategory.Static ||
+                               !MatchesRootOnlyStatic(rootOnlyStatic, item.Destination))
+                .ToArray();
+        }
+
         foreach (var item in items) FileWriter.GetSafeFullPath(context.OutputDir, item.Destination);
         Validate(items, comparer);
         return new AssetOutputPlan(items, comparer, omittedSharedItems);
+    }
+
+    internal static bool MatchesRootOnlyStatic(IReadOnlyList<string> entries, string relativePath)
+    {
+        var normalizedPath = relativePath.Replace('\\', '/').TrimStart('/');
+        foreach (var raw in entries)
+        {
+            var normalizedEntry = raw.Trim().Replace('\\', '/').TrimStart('/');
+            if (string.IsNullOrEmpty(normalizedEntry))
+            {
+                continue;
+            }
+
+            if (normalizedEntry.EndsWith('/'))
+            {
+                if (normalizedPath.StartsWith(normalizedEntry, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            else if (normalizedPath.Equals(normalizedEntry, StringComparison.OrdinalIgnoreCase) ||
+                     normalizedPath.StartsWith(normalizedEntry + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool ShouldOmitShared(AssetOutputItem item)

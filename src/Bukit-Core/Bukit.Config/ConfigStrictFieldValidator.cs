@@ -23,7 +23,7 @@ internal static class ConfigStrictFieldValidator
         "publishDotFiles", "followSymlinks", "languageJobs", "templateLoopLimit", "report");
     private static readonly HashSet<string> BuildReportKeys = Set("enabled", "securityFailMode");
     private static readonly HashSet<string> ThemeKeys = Set(
-        "name", "layouts", "assets", "static", "staticTemplate", "params", "shortcodes",
+        "name", "layouts", "assets", "static", "staticTemplate", "rootOnlyStatic", "params", "shortcodes",
         "components", "scss", "images", "componentValidation");
     private static readonly HashSet<string> TaxonomyKeys = Set(
         "kinds", "outputMode", "itemFields", "pageSize", "indexEnabled", "pinField", "pinOrderField", "emptyTerms", "tieBreakField", "tieBreakOrder",
