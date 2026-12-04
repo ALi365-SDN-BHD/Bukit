@@ -44,6 +44,7 @@ internal static class SeoCompatibilityAuditRules
         bool llmsFullIncluded,
         bool llmsFullExpected,
         bool manifestIncluded,
+        bool manifestExpected,
         string? robotsText,
         List<PublishAuditIssue> issues)
     {
@@ -87,7 +88,7 @@ internal static class SeoCompatibilityAuditRules
             issues.Add(Warning("publish.llms_full_missing_route", document.RouteUrl, "llms-full.txt-enabled published content is missing from llms-full.txt output."));
         }
 
-        if (!manifestIncluded)
+        if (manifestExpected && !manifestIncluded)
         {
             issues.Add(Warning("publish.manifest_missing_route", document.RouteUrl, "Published content is missing from agent manifest output."));
         }

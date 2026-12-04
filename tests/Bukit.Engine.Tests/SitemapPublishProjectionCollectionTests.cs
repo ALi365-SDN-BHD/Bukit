@@ -232,6 +232,91 @@ public sealed class SitemapPublishProjectionCollectionTests
         }
     }
 
+    [Fact]
+    public async Task MergedSitemapVariantAudits_SkipRootOwnedAggregatesWhileRootAuditCatchesMissingRoute()
+    {
+        using var site = new Infrastructure.SiteBuilder("i18n-site");
+        var siteYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal)
+            .Replace("mode: merged", "mode: split", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
+        site.Sandbox.Write("content/en/guide.md", """
+            ---
+            title: Root Guide
+            collection: page
+            language: en
+            ---
+            Root guide body.
+            """);
+        site.Sandbox.Write("content/zh/guide.md", """
+            ---
+            title: ZH Guide
+            collection: page
+            language: zh-CN
+            ---
+            Non-root guide body.
+            """);
+
+        await site.BuildAsync(clean: true);
+
+        foreach (var reportPath in new[]
+        {
+            Path.Combine(site.Output, ".bukit", "variants", "en", "publish-audit-report.json"),
+            Path.Combine(site.Output, "zh-CN", ".bukit", "publish-audit-report.json"),
+            Path.Combine(site.Output, ".bukit", "publish-audit-report.json")
+        })
+        {
+            Assert.True(File.Exists(reportPath), reportPath);
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(reportPath));
+            var codes = doc.RootElement.GetProperty("issues").EnumerateArray()
+                .Select(issue => issue.GetProperty("code").GetString())
+                .ToList();
+            Assert.DoesNotContain("publish.sitemap_missing_route", codes);
+            Assert.DoesNotContain("publish.manifest_missing_route", codes);
+            Assert.DoesNotContain("publish.llms_missing_route", codes);
+        }
+
+        // Deliberately remove the non-root guide entry from root sitemap.xml and re-audit.
+        var sitemapPath = Path.Combine(site.Output, "sitemap.xml");
+        var sitemap = File.ReadAllText(sitemapPath);
+        var removed = System.Text.RegularExpressions.Regex.Replace(
+            sitemap,
+            "<url>\\s*<loc>[^<]*/zh-CN/guide/</loc>[\\s\\S]*?</url>",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        Assert.NotEqual(sitemap, removed);
+        File.WriteAllText(sitemapPath, removed);
+
+        var siteUrl = site.Config.Site.Url!.TrimEnd('/');
+        var missingCanonical = $"{siteUrl}/zh-CN/guide/";
+        var missingEntry = new SeoIndexEntry(
+            Route: new RouteInfo("/zh-CN/guide/", "zh-CN/guide/index.html", "pages/page.html"),
+            Canonical: missingCanonical,
+            Robots: null,
+            Indexable: true,
+            LastModified: DateTimeOffset.UtcNow,
+            SourceItemId: "guide",
+            ContentType: "page",
+            IsDerived: false,
+            Collection: "page");
+        var audit = MachineReadabilityTrustAuditBuilder.Build(
+            site.Config,
+            site.Output,
+            new Dictionary<string, SeoIndexEntry>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["zh-CN/guide/index.html"] = missingEntry
+            },
+            new Dictionary<string, SeoModel>(StringComparer.OrdinalIgnoreCase),
+            CanonicalContentGraph.Empty,
+            requireHreflangTargets: false);
+        Assert.Contains(audit.SeoReport.Issues, issue =>
+            issue.Code == "seo.sitemap_missing_url" &&
+            string.Equals(issue.Route, "/zh-CN/guide/", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(audit.PublishReport.Issues, issue =>
+            issue.Code == "publish.sitemap_missing_route" &&
+            string.Equals(issue.Route, "/zh-CN/guide/", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static ContentDocument Article(string id, string? canonical)
     {
         var fields = new Dictionary<string, object> { ["type"] = "article" };

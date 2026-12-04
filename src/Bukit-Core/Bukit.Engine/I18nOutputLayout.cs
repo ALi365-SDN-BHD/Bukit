@@ -135,8 +135,9 @@ internal sealed class I18nOutputLayout
             : Array.Empty<string>();
 
     /// <summary>
-    /// Audit read locations for a root language. Root aggregate files are written after every
-    /// language, so reading them here would make the audit depend on the previous build.
+    /// Audit read locations for a multilingual variant. Aggregate files owned by the root merger
+    /// are written after every language, so their paths stay null here to avoid reading stale
+    /// root outputs or reporting false missing-route warnings during variant audits.
     /// </summary>
     internal AuditOutputReadPaths? AuditReadPaths(
         string outputRoot,
@@ -144,11 +145,12 @@ internal sealed class I18nOutputLayout
         IReadOnlyList<string?> staticDirs,
         DirectoryCopyOptions staticOptions)
     {
-        if (!IsRootLanguage(language))
+        if (!IsMultilingual)
         {
             return null;
         }
 
+        var isRoot = IsRootLanguage(language);
         var sitemapMode = (_site.SitemapMode ?? "split").Trim().ToLowerInvariant();
         var feedMode = SiteModeResolver.ResolveFeedMode(_site);
         var sitemap = sitemapMode is "split" or "index"
@@ -156,7 +158,7 @@ internal sealed class I18nOutputLayout
             : null;
         var feedRoot = feedMode == "split" ? outputRoot : null;
         var feedPath = (_site.Feed.Path ?? "feed").Trim('/');
-        var robots = staticDirs.Any(directory => directory is not null &&
+        var robots = isRoot && staticDirs.Any(directory => directory is not null &&
                 DirectoryCopy.StaticSourceExists(directory, "robots.txt", staticOptions))
             ? Path.Combine(outputRoot, "robots.txt")
             : null;
@@ -166,10 +168,10 @@ internal sealed class I18nOutputLayout
             Rss: feedRoot is null ? null : Path.Combine(feedRoot, "rss.xml"),
             Atom: feedRoot is null ? null : FirstExisting(Path.Combine(feedRoot, feedPath, "atom.xml"), Path.Combine(feedRoot, "atom.xml")),
             JsonFeed: feedRoot is null ? null : FirstExisting(Path.Combine(feedRoot, feedPath, "feed.json"), Path.Combine(feedRoot, "feed.json")),
-            AgentManifest: null,
+            AgentManifest: isRoot ? null : Path.Combine(outputRoot, "agent-manifest.json"),
             Robots: robots,
-            Llms: null,
-            LlmsFull: null);
+            Llms: isRoot ? null : Path.Combine(outputRoot, "llms.txt"),
+            LlmsFull: isRoot ? null : Path.Combine(outputRoot, "llms-full.txt"));
     }
 
     // Same fallback as AuditOutputReadPaths.ForOutputDirectory: feeds may sit at the output root.

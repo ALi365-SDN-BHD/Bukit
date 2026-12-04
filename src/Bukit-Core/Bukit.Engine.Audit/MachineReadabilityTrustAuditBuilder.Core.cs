@@ -92,15 +92,15 @@ internal static partial class MachineReadabilityTrustAuditBuilder
                 AnalyzeHtmlOutput(config, entry, model, document, html, semanticInspection, titleInspection, seoIssues, publishIssues);
             }
 
-            var rssExpected = IsFeedFormatEnabled(config, "rss") && feedWindowRoutes.Contains(entry.Route.Url);
+            var rssExpected = paths.Rss is not null && IsFeedFormatEnabled(config, "rss") && feedWindowRoutes.Contains(entry.Route.Url);
             ContentDocument? sourceDocument = null;
             documentsByOutputPath?.TryGetValue(key, out sourceDocument);
-            var searchExpected = entry.Indexable && (sourceDocument is null || !SearchIndexDocuments.IsSearchExcluded(sourceDocument));
+            var searchExpected = paths.Search is not null && entry.Indexable && (sourceDocument is null || !SearchIndexDocuments.IsSearchExcluded(sourceDocument));
             var curation = sourceDocument is null ? null : LlmsCurationPolicyParser.Parse(sourceDocument);
             var llmsExcluded = curation is { IsExplicitlyExcluded: true };
             // Pages whose canonical points outside the site's sitemap location are left out of
             // the sitemap by design, so they must not be reported as missing from it.
-            var sitemapExpected = entry.Indexable && isInSitemapScope(entry.Canonical);
+            var sitemapExpected = paths.Sitemap is not null && entry.Indexable && isInSitemapScope(entry.Canonical);
             var sitemapIncluded = inclusion.TryGetProjected("sitemap", entry, out var projectedSitemap)
                 ? projectedSitemap
                 : entry.Indexable && (inclusion.OutputContains(sitemapText, PublishOutputInclusion.SitemapLocNeedle(entry.Canonical)) || isInSitemap(entry.Canonical));
@@ -110,28 +110,28 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             var rssIncluded = inclusion.TryGetProjected("feed", entry, out var projectedRss)
                 ? projectedRss
                 : entry.Indexable && rssExpected && inclusion.OutputContains(rssText, entry.Canonical);
-            var atomFeedExpected = IsFeedFormatEnabled(config, "atom") && feedWindowRoutes.Contains(entry.Route.Url);
+            var atomFeedExpected = paths.Atom is not null && IsFeedFormatEnabled(config, "atom") && feedWindowRoutes.Contains(entry.Route.Url);
             var atomFeedIncluded = inclusion.TryGetProjected("atom", entry, out var projectedAtom)
                 ? projectedAtom
                 : entry.Indexable && atomFeedExpected && inclusion.OutputContains(atomFeedText, entry.Canonical);
-            var jsonFeedExpected = IsFeedFormatEnabled(config, "json") && feedWindowRoutes.Contains(entry.Route.Url);
+            var jsonFeedExpected = paths.JsonFeed is not null && IsFeedFormatEnabled(config, "json") && feedWindowRoutes.Contains(entry.Route.Url);
             var jsonFeedIncluded = inclusion.TryGetProjected("jsonfeed", entry, out var projectedJsonFeed)
                 ? projectedJsonFeed
                 : entry.Indexable && jsonFeedExpected && inclusion.OutputContains(jsonFeedText, entry.Canonical);
-            var llmsExpected = !llmsExcluded && IsLlmsContent(config, entry);
-            var llmsKindExpected = !llmsExcluded && (llmsExpected || (entry.Indexable && llmsText is not null));
+            var llmsExpected = paths.Llms is not null && !llmsExcluded && IsLlmsContent(config, entry);
+            var llmsKindExpected = paths.Llms is not null && !llmsExcluded && (llmsExpected || (entry.Indexable && llmsText is not null));
             var llmsIncluded = inclusion.TryGetProjected("llms", entry, out var projectedLlms)
                 ? projectedLlms
                 : entry.Indexable &&
                   (inclusion.OutputContains(llmsText, entry.Route.Url) || inclusion.OutputContains(llmsText, entry.Canonical));
-            var llmsFullExpected = !llmsExcluded && IsLlmsFullContent(config, entry);
-            var llmsFullKindExpected = !llmsExcluded && (llmsFullExpected || (entry.Indexable && llmsFullText is not null));
+            var llmsFullExpected = paths.LlmsFull is not null && !llmsExcluded && IsLlmsFullContent(config, entry);
+            var llmsFullKindExpected = paths.LlmsFull is not null && !llmsExcluded && (llmsFullExpected || (entry.Indexable && llmsFullText is not null));
             var llmsFullIncluded = inclusion.TryGetProjected("llms-full", entry, out var projectedLlmsFull)
                 ? projectedLlmsFull
                 : entry.Indexable &&
                   (inclusion.OutputContains(llmsFullText, entry.Route.Url) || inclusion.OutputContains(llmsFullText, entry.Canonical));
-            var robotsExpected = config.Site.Seo.RobotsTxt.Enabled || robotsText is not null;
-            var agentManifestExpected = entry.Indexable;
+            var robotsExpected = paths.Robots is not null && (config.Site.Seo.RobotsTxt.Enabled || robotsText is not null);
+            var agentManifestExpected = paths.AgentManifest is not null && entry.Indexable;
             var manifestIncluded = inclusion.TryGetProjected("agent-manifest", entry, out var projectedManifest)
                 ? projectedManifest
                 : !entry.Indexable ||
@@ -206,7 +206,7 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             }
 
             AnalyzePublishDocument(document, trustRequirements, outputDir, agentManifest, publishIssues);
-            SeoCompatibilityAuditRules.Analyze(document, sitemapIncluded, sitemapExpected, searchIncluded, searchExpected, rssIncluded, rssExpected, atomFeedIncluded, atomFeedExpected, jsonFeedIncluded, jsonFeedExpected, llmsIncluded, llmsExpected, llmsFullIncluded, llmsFullExpected, manifestIncluded, robotsText, publishIssues);
+            SeoCompatibilityAuditRules.Analyze(document, sitemapIncluded, sitemapExpected, searchIncluded, searchExpected, rssIncluded, rssExpected, atomFeedIncluded, atomFeedExpected, jsonFeedIncluded, jsonFeedExpected, llmsIncluded, llmsExpected, llmsFullIncluded, llmsFullExpected, manifestIncluded, agentManifestExpected, robotsText, publishIssues);
             publishDocuments.Add(document);
 
             var auditRoute = new SeoAuditRoute(
