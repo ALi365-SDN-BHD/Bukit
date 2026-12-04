@@ -64,7 +64,16 @@ internal static class WorktreeBuildRepository
         }
         if (!string.IsNullOrEmpty(status.StandardOutput))
         {
-            throw new WorktreeBuildException("i18n-worktree-dirty", "Multilingual build requires a clean site directory and clean build inputs; staged, unstaged, or untracked changes were found.");
+            var dirtyEntries = status.StandardOutput
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0)
+                .ToArray();
+            var sample = string.Join(", ", dirtyEntries.Take(5));
+            var more = dirtyEntries.Length > 5 ? $" (and {dirtyEntries.Length - 5} more)" : string.Empty;
+            throw new WorktreeBuildException(
+                "i18n-worktree-dirty",
+                $"Multilingual build requires a clean site directory and clean build inputs; staged, unstaged, or untracked changes were found: {sample}{more}.");
         }
         if (inputPaths.Count > 0)
         {

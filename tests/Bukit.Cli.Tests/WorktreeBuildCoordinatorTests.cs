@@ -75,6 +75,7 @@ public sealed class WorktreeBuildCoordinatorTests : IDisposable
             () => BuildCommand.RunAsync(Command(site)));
 
         Assert.Equal("i18n-worktree-dirty", error.Code);
+        Assert.Contains(changeKind == "untracked" ? "content/untracked.md" : "site.yaml", error.Message, StringComparison.Ordinal);
         Assert.Equal("unchanged", await File.ReadAllTextAsync(sentinel));
     }
 
@@ -92,6 +93,7 @@ public sealed class WorktreeBuildCoordinatorTests : IDisposable
         var error = await Assert.ThrowsAsync<WorktreeBuildException>(() => BuildCommand.RunAsync(Command(site)));
 
         Assert.Equal("i18n-worktree-dirty", error.Code);
+        Assert.Contains("data/example.json", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
