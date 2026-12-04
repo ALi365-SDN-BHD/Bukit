@@ -272,6 +272,46 @@ public sealed class SeoRouteMapWriterTests : IDisposable
         Assert.Equal("zh-CN", zhTag.GetProperty("language").GetString());
     }
 
+    [Fact]
+    public async Task MultilingualUndeclaredContentLanguage_FallsBackConsistentlyAcrossProjectionSearchAndRouteMap()
+    {
+        using var site = new Infrastructure.SiteBuilder("i18n-site");
+        var siteYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal)
+            .Replace("mode: merged", "mode: split", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
+        site.Sandbox.Write("content/en/untagged.md", """
+            ---
+            title: Undeclared Language Page
+            collection: page
+            ---
+            No explicit language field.
+            """);
+
+        await site.BuildAsync(clean: true);
+
+        using var projection = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "content", "untagged", "index.html.json")));
+        Assert.Equal("en", projection.RootElement.GetProperty("language").GetString());
+
+        var markdown = File.ReadAllText(Path.Combine(site.Output, "content", "untagged", "index.html.md"));
+        Assert.Contains("- Language: en", markdown, StringComparison.Ordinal);
+
+        using var search = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "search.json")));
+        var searchEntry = Assert.Single(search.RootElement.EnumerateArray(), item => item.GetProperty("url").GetString() == "/untagged/");
+        Assert.Equal("en", searchEntry.GetProperty("language").GetString());
+
+        using var routeMap = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, ".bukit", "seo-route-map.json")));
+        var mapEntry = Assert.Single(routeMap.RootElement.GetProperty("routes").EnumerateArray(), item => item.GetProperty("route").GetString() == "/untagged/");
+        Assert.Equal("en", mapEntry.GetProperty("language").GetString());
+
+        using var publishAudit = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, ".bukit", "publish-audit-report.json")));
+        var codes = publishAudit.RootElement.GetProperty("issues").EnumerateArray()
+            .Select(issue => issue.GetProperty("code").GetString())
+            .ToList();
+        Assert.DoesNotContain("publish.representation_json_mismatch", codes);
+        Assert.DoesNotContain("publish.representation_markdown_mismatch", codes);
+    }
+
     public void Dispose()
     {
         TestCleanup.DeleteDirectory(_outputDir, recursive: true);

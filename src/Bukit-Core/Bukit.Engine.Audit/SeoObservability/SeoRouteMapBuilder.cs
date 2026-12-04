@@ -1,5 +1,6 @@
 using Bukit.Engine.Abstractions.Content;
 using Bukit.Engine.Abstractions.Plugins;
+using Bukit.Engine.Primitives;
 using Bukit.Rendering;
 
 namespace Bukit.Engine;
@@ -30,9 +31,10 @@ internal sealed class SeoRouteMapBuilder
         var canonical = IsValidObservabilityCanonical(requestedCanonical)
             ? requestedCanonical
             : SafeRelativeCanonical(entry.Route.Url);
+        var fallback = string.IsNullOrWhiteSpace(variantLanguage) ? null : variantLanguage.Trim();
         var language = record is not null
-            ? record.Presentation.Language
-            : string.IsNullOrWhiteSpace(variantLanguage) ? null : variantLanguage.Trim();
+            ? ContentLanguageFallback.Resolve(record.Presentation.Language, fallback)
+            : fallback;
         _routes.Add(new SeoRouteMapEntry(
             SeoObservationIdentity.CreateRouteKey(entry.Route.Url, canonical),
             SeoObservationIdentity.CreateContentKey(record, language ?? string.Empty),

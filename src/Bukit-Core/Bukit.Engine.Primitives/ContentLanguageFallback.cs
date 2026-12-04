@@ -3,19 +3,18 @@ using Bukit.Config;
 namespace Bukit.Engine.Primitives;
 
 /// <summary>
-/// Language for a page that declares none (<c>und</c>) in its per-page public projections and in the
-/// publish audit that checks them. A single-language site owns every page, so such a page uses the site
-/// language, the same as its search records. A multilingual site keeps
-/// <c>und</c>, because the merged audit compares all languages' pages against one configuration.
+/// Language for a page that declares none (<c>und</c>) in its per-page public projections, SEO route map,
+/// and publish audit. Both single-language builds and multilingual language variants resolve undeclared
+/// content to the owning variant's site language, matching search records, feeds, and JSON-LD.
 /// </summary>
 internal static class ContentLanguageFallback
 {
     internal const string Undetermined = "und";
 
-    /// <summary>The site language for a single-language site; <see langword="null"/> for a multilingual one.</summary>
+    /// <summary>The active site/variant language when configured; otherwise <see langword="null"/>.</summary>
     internal static string? ForSite(SiteConfig site)
     {
-        return SiteLanguageResolver.Clean(site.Languages).Count < 2 && !string.IsNullOrWhiteSpace(site.Language)
+        return !string.IsNullOrWhiteSpace(site.Language)
             ? site.Language.Trim()
             : null;
     }
