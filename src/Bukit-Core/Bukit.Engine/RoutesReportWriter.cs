@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bukit.Config;
 using Bukit.Content;
 using Bukit.Engine.Abstractions.Content;
 
@@ -10,7 +11,7 @@ internal sealed class RoutesReportWriter : IBuildReportWriter
 
     public void Write(BuildReportWriterContext context)
     {
-        var entries = BuildRouteEntries(context.Variants);
+        var entries = BuildRouteEntries(context.Config.Site, context.Variants);
         using var stream = File.Create(Path.Combine(context.ReportDir, "routes.json"));
         using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
         writer.WriteStartObject();
@@ -33,33 +34,67 @@ internal sealed class RoutesReportWriter : IBuildReportWriter
         writer.WriteEndObject();
     }
 
-    private static IReadOnlyList<RouteReportEntry> BuildRouteEntries(IReadOnlyList<BuildVariantResult> variants)
+    private static IReadOnlyList<RouteReportEntry> BuildRouteEntries(
+        SiteConfig site,
+        IReadOnlyList<BuildVariantResult> variants)
     {
-        return variants
-            .SelectMany(variant => variant.RoutedDocuments.Concat(variant.DerivedDocuments).Select(route => new RouteReportEntry(
-                route.Route.Url,
-                route.Route.OutputPath,
-                route.Route.Template,
-                GetSource(route.Document),
-                GetKind(route.Document),
-                variant.Language)))
-            .Concat(variants.SelectMany(variant => variant.StaticRoutes.Select(route => new RouteReportEntry(
-                route.Url,
-                route.OutputPath,
-                route.Template,
-                null,
-                "static",
-                variant.Language))))
-            .Concat(variants.SelectMany(variant => variant.PluginOutputs.Select(plugin => new RouteReportEntry(
-                BuildPluginRouteUrl(plugin.Path),
-                BuildReporter.NormalizePath(plugin.Path),
-                string.Empty,
-                plugin.Plugin,
-                "plugin",
-                variant.Language))))
+        var layout = I18nOutputLayout.For(site);
+        var entries = new List<RouteReportEntry>();
+        foreach (var variant in variants)
+        {
+            var outputPrefix = layout.RelativeOutputPrefix(variant.Language);
+            foreach (var route in variant.RoutedDocuments.Concat(variant.DerivedDocuments))
+            {
+                entries.Add(new RouteReportEntry(
+                    I18nRootProjectionPath.CombineBaseUrl(variant.BaseUrl, route.Route.Url),
+                    CombineOutputPath(outputPrefix, route.Route.OutputPath),
+                    route.Route.Template,
+                    GetSource(route.Document),
+                    GetKind(route.Document),
+                    variant.Language));
+            }
+
+            foreach (var route in variant.StaticRoutes)
+            {
+                entries.Add(new RouteReportEntry(
+                    I18nRootProjectionPath.CombineBaseUrl(variant.BaseUrl, route.Url),
+                    CombineOutputPath(outputPrefix, route.OutputPath),
+                    route.Template,
+                    null,
+                    "static",
+                    variant.Language));
+            }
+
+            foreach (var plugin in variant.PluginOutputs)
+            {
+                var pluginUrl = BuildPluginRouteUrl(plugin.Path);
+                entries.Add(new RouteReportEntry(
+                    string.IsNullOrEmpty(pluginUrl)
+                        ? string.Empty
+                        : I18nRootProjectionPath.CombineBaseUrl(variant.BaseUrl, pluginUrl),
+                    CombineOutputPath(outputPrefix, plugin.Path),
+                    string.Empty,
+                    plugin.Plugin,
+                    "plugin",
+                    variant.Language));
+            }
+        }
+
+        return entries
             .OrderBy(entry => entry.Url, StringComparer.OrdinalIgnoreCase)
             .ThenBy(entry => entry.Language, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    private static string CombineOutputPath(string outputPrefix, string path)
+    {
+        var normalized = BuildReporter.NormalizePath(path).TrimStart('/');
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return string.Empty;
+        }
+
+        return BuildReporter.NormalizePath(I18nOutputLayout.CombineRelative(outputPrefix, normalized));
     }
 
     private static string BuildPluginRouteUrl(string outputPath)

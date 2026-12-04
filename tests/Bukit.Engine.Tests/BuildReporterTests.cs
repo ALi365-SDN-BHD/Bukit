@@ -247,6 +247,70 @@ public sealed class BuildReporterTests
     }
 
     [Fact]
+    public async Task WriteIfEnabled_PrefixesMultilingualRoutesAndRespectsNonRootBaseUrl()
+    {
+        var tempDir = CreateTempDir();
+        var config = CreateConfig(enabled: true);
+        config = config with
+        {
+            Site = config.Site with
+            {
+                BaseUrl = "/docs/",
+                Languages = ["zh-CN", "en"],
+                DefaultLanguage = "zh-CN",
+                DefaultLanguageInSubdir = false
+            }
+        };
+
+        var zhVariant = CreateVariant(tempDir) with
+        {
+            Language = "zh-CN",
+            BaseUrl = "/docs/",
+            StaticRoutes = [new RouteInfo("/404.html", "404.html", "static")],
+            PluginOutputs = [new PluginOutputTrackingInfo("search", "after-render", "search.json")]
+        };
+        var enVariant = CreateVariant(Path.Combine(tempDir, "en")) with
+        {
+            Language = "en",
+            BaseUrl = "/docs/en/",
+            StaticRoutes = [new RouteInfo("/404.html", "404.html", "static")],
+            PluginOutputs = [new PluginOutputTrackingInfo("search", "after-render", "search.json")]
+        };
+        var result = CreateResult(config, tempDir, zhVariant);
+
+        await BuildReporter.WriteIfEnabledAsync(
+            config,
+            tempDir,
+            tempDir,
+            result,
+            [zhVariant, enVariant],
+            new ConsoleLogger(LogLevel.Error));
+
+        var routesPath = Path.Combine(tempDir, ".bukit", "routes.json");
+        using var doc = JsonDocument.Parse(File.ReadAllText(routesPath));
+        var routes = doc.RootElement.GetProperty("routes").EnumerateArray().ToList();
+
+        Assert.Equal(routes.Count, routes.Select(r => r.GetProperty("url").GetString()).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+
+        var zhPost = Assert.Single(routes, r => r.GetProperty("url").GetString() == "/docs/blog/alpha/");
+        Assert.Equal("blog/alpha/index.html", zhPost.GetProperty("outputPath").GetString());
+        Assert.Equal("zh-CN", zhPost.GetProperty("language").GetString());
+
+        var enPost = Assert.Single(routes, r => r.GetProperty("url").GetString() == "/docs/en/blog/alpha/");
+        Assert.Equal("en/blog/alpha/index.html", enPost.GetProperty("outputPath").GetString());
+        Assert.Equal("en", enPost.GetProperty("language").GetString());
+
+        var enDerived = Assert.Single(routes, r => r.GetProperty("url").GetString() == "/docs/en/archive/2024/");
+        Assert.Equal("en/archive/2024/index.html", enDerived.GetProperty("outputPath").GetString());
+
+        var enStatic = Assert.Single(routes, r => r.GetProperty("url").GetString() == "/docs/en/404.html");
+        Assert.Equal("en/404.html", enStatic.GetProperty("outputPath").GetString());
+
+        var enPlugin = Assert.Single(routes, r => r.GetProperty("url").GetString() == "/docs/en/search.json");
+        Assert.Equal("en/search.json", enPlugin.GetProperty("outputPath").GetString());
+    }
+
+    [Fact]
     public async Task WriteIfEnabled_WritesAssetsWithHashAndSize()
     {
         var tempDir = CreateTempDir();
