@@ -1,6 +1,7 @@
 using Bukit.Theme;
 using Bukit.Engine.Analytics;
 using Bukit.Engine.Abstractions.Plugins;
+using Bukit.Engine.Primitives;
 using Bukit.Shared;
 
 namespace Bukit.Engine;
@@ -36,8 +37,11 @@ internal static class VariantReportStage
             context.Config.Site.Language,
             [context.StaticDir, context.ParentStaticDir],
             I18nOutputLayout.StaticCopyOptions(context.Config.Build));
-        if (auditReadPaths is not null && context.SharedAssets is { } sharedAssets)
+        if (context.SharedAssets is { } sharedAssets)
         {
+            auditReadPaths ??= AuditOutputReadPaths.ForOutputDirectory(
+                context.OutputDir,
+                context.Config.Site.Feed.Path);
             auditReadPaths = auditReadPaths with
             {
                 SharedRootBaseUrl = sharedAssets.RootBaseUrl,

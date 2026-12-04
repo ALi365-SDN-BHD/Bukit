@@ -450,6 +450,70 @@ public sealed class I18nSharedAssetsTests
         Assert.Contains("href=\"/zh-CN/assets/style.css\"", ReadFirstHtml(site.Output, "zh-CN"), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task SharingEnabled_NonRootVariantSeoAuditResolvesSharedAndExternalImages()
+    {
+        using var site = CreateSite();
+        WriteSite(site, enabled: true, clean: true);
+        var siteUrl = site.Config.Site.Url!.TrimEnd('/');
+        WriteJpeg(Path.Combine(site.Root, "static", "assets", "social-default.jpg"), 600, 315);
+        site.Sandbox.Write("content/zh/shared.md", $$"""
+            ---
+            title: Shared Social
+            collection: page
+            language: zh-CN
+            seo_image: {{siteUrl}}/assets/social-default.jpg
+            ---
+            Shared image exists at root.
+            """);
+        site.Sandbox.Write("content/zh/missing.md", $$"""
+            ---
+            title: Missing Shared Social
+            collection: page
+            language: zh-CN
+            seo_image: {{siteUrl}}/assets/missing-social.jpg
+            ---
+            Shared image does not exist.
+            """);
+        site.Sandbox.Write("content/zh/external.md", """
+            ---
+            title: External Social
+            collection: page
+            language: zh-CN
+            seo_image: https://cdn.other.example/social.jpg
+            ---
+            Truly external image.
+            """);
+
+        await site.BuildAsync(clean: true);
+
+        var zhSeoReport = Path.Combine(site.Output, "zh-CN", ".bukit", "seo-report.json");
+        Assert.True(File.Exists(zhSeoReport));
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(zhSeoReport));
+        var issues = doc.RootElement.GetProperty("issues").EnumerateArray()
+            .Select(item => (
+                Code: item.GetProperty("code").GetString() ?? string.Empty,
+                Route: item.GetProperty("route").GetString() ?? string.Empty))
+            .ToList();
+
+        Assert.DoesNotContain(issues, item =>
+            item.Route.Contains("/shared/", StringComparison.Ordinal) &&
+            item.Code is "seo.og_image_external_unverified" or "seo.twitter_image_external_unverified"
+                or "seo.og_image_missing_file" or "seo.twitter_image_missing_file");
+        Assert.Contains(issues, item =>
+            item.Route.Contains("/missing/", StringComparison.Ordinal) &&
+            item.Code == "seo.og_image_missing_file");
+        Assert.Contains(issues, item =>
+            item.Route.Contains("/missing/", StringComparison.Ordinal) &&
+            item.Code == "seo.twitter_image_missing_file");
+        Assert.Contains(issues, item =>
+            item.Route.Contains("/external/", StringComparison.Ordinal) &&
+            item.Code == "seo.og_image_external_unverified");
+        Assert.Contains(issues, item =>
+            item.Route.Contains("/external/", StringComparison.Ordinal) &&
+            item.Code == "seo.twitter_image_external_unverified");
+    }
+
     private static SiteBuilder CreateSite()
     {
         var site = new SiteBuilder("i18n-site");
@@ -485,10 +549,10 @@ public sealed class I18nSharedAssetsTests
         File.WriteAllText(path, yaml);
     }
 
-    private static void WriteJpeg(string path, int width)
+    private static void WriteJpeg(string path, int width, int height = 8)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var image = new SKBitmap(width, 8);
+        using var image = new SKBitmap(width, height);
         image.Erase(SKColors.SteelBlue);
         using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 90);
         File.WriteAllBytes(path, encoded.ToArray());
