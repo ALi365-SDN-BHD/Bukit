@@ -105,6 +105,18 @@ internal sealed class DefaultContentProjectionWriter : IContentProjectionWriter
                     var publicRoute = string.IsNullOrEmpty(languagePrefix)
                         ? document.Route.Url
                         : I18nRootProjectionPath.CombineBaseUrl("/" + languagePrefix, document.Route.Url);
+                    var graphRoute = context.ListRouteGraph?.FindByOutputPath(document.Route.OutputPath);
+                    string? titleOverride = null;
+                    if (graphRoute is { Kind: ListRouteKind.TaxonomyIndex or ListRouteKind.TaxonomyTermPage, RouteMetadataApplied: true })
+                    {
+                        var pagination = ListPageMetadataBuilder.BuildPagination(graphRoute);
+                        var resolvedTitle = ListPageMetadataBuilder.BuildTitle(graphRoute, pagination, context.Config.Site.Language);
+                        if (!string.IsNullOrWhiteSpace(resolvedTitle))
+                        {
+                            titleOverride = resolvedTitle;
+                        }
+                    }
+
                     return new ContentProjectionDocumentContext(
                         context.OutputDir,
                         document.Document.Record,
@@ -114,7 +126,8 @@ internal sealed class DefaultContentProjectionWriter : IContentProjectionWriter
                         context.BaseUrl,
                         languageFallback,
                         timeZone,
-                        publicRoute);
+                        publicRoute,
+                        titleOverride);
                 })
                 .ToArray();
         }
@@ -214,7 +227,8 @@ internal sealed record ContentProjectionDocumentContext(
     string BaseUrl = "/",
     string? LanguageFallback = null,
     TimeZoneInfo? TimeZone = null,
-    string? PublicRoute = null)
+    string? PublicRoute = null,
+    string? TitleOverride = null)
 {
     /// <summary>The page language, or the site language for an undetermined page of a single-language site.</summary>
     internal string Language => ContentLanguageFallback.Resolve(Record.Presentation.Language, LanguageFallback)!;
@@ -240,6 +254,7 @@ internal sealed class JsonContentDocumentProjection : IPublishProjection
         var model = context.SeoModel;
         var publicId = PublicContentProjectionPolicy.ResolvePublicId(record, route.Url);
         var publicRoute = context.PublicRoute ?? route.Url;
+        var title = context.TitleOverride ?? record.Presentation.Title;
         var path = ContentProjectionPaths.GetContentProjectionBasePath(context.OutputDir, route) + ".json";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var projection = new ContentProjectionDocument(
@@ -247,7 +262,7 @@ internal sealed class JsonContentDocumentProjection : IPublishProjection
             Slug: record.Identity.Slug,
             CanonicalUrlKey: publicId,
             Route: publicRoute,
-            Title: record.Presentation.Title,
+            Title: title,
             Summary: record.Presentation.Summary,
             Body: record.Presentation.Body,
             Language: context.Language,
@@ -307,7 +322,8 @@ internal sealed class MarkdownContentDocumentProjection : IPublishProjection
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var sb = new StringBuilder();
         var publicRoute = context.PublicRoute ?? route.Url;
-        sb.AppendLine($"# {record.Presentation.Title}");
+        var title = context.TitleOverride ?? record.Presentation.Title;
+        sb.AppendLine($"# {title}");
         sb.AppendLine();
         sb.AppendLine($"- Route: {publicRoute}");
         sb.AppendLine($"- Language: {context.Language}");

@@ -375,6 +375,84 @@ public sealed partial class SiteEngineIntegrationTests
         Assert.Equal("/about/", singleJson.RootElement.GetProperty("route").GetString());
     }
 
+    [Fact, Trait("Category", "Integration")]
+    public async Task TaxonomyTermProjectionTitle_MatchesHtmlAndOgTitle_WithAndWithoutRouteMetadata()
+    {
+        using var site = new Infrastructure.SiteBuilder("i18n-site");
+        var siteYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            .Replace("    - zh-CN\n", string.Empty, StringComparison.Ordinal)
+            .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal)
+            .Replace("  sources:", """
+                  sources:
+                    - type: markdown
+                      name: route_metadata
+                      mode: data
+                      markdown:
+                        dir: data-routes
+                      routeMetadata:
+                        enabled: true
+                """, StringComparison.Ordinal)
+            + """
+
+              taxonomy:
+                outputMode: pages
+                indexEnabled: true
+                kinds:
+                  - key: categories
+                    singularTitlePrefix: "Business news"
+                    indexTemplate: pages/taxonomy.html
+                    termTemplate: pages/taxonomy.html
+              """;
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
+        site.Sandbox.Write("layouts/pages/taxonomy.html", "<h1>{{ page.title }}</h1>");
+        site.Sandbox.Write("content/en/post-plain.md", """
+            ---
+            title: Plain Category Post
+            collection: page
+            language: en
+            categories: [Policy]
+            ---
+            Plain post.
+            """);
+        site.Sandbox.Write("content/en/post-override.md", """
+            ---
+            title: Override Category Post
+            collection: page
+            language: en
+            categories: [Market Watch]
+            ---
+            Override post.
+            """);
+        site.Sandbox.Write("data-routes/market-watch.md", """
+            ---
+            route: /categories/market-watch/
+            title: "News: Market Watch"
+            seoTitle: "Market Watch Briefs"
+            ---
+            """);
+
+        await site.BuildAsync(clean: true);
+
+        // Without route metadata override: HTML h1, og:title and JSON/MD projections all use singularTitlePrefix.
+        var plainHtml = File.ReadAllText(Path.Combine(site.Output, "categories", "policy", "index.html"));
+        using var plainJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "content", "categories", "policy", "index.html.json")));
+        var plainMd = File.ReadAllText(Path.Combine(site.Output, "content", "categories", "policy", "index.html.md"));
+        Assert.Contains("<h1>Business news: Policy</h1>", plainHtml, StringComparison.Ordinal);
+        Assert.Contains("property=\"og:title\" content=\"Business news: Policy\"", plainHtml, StringComparison.Ordinal);
+        Assert.Equal("Business news: Policy", plainJson.RootElement.GetProperty("title").GetString());
+        Assert.StartsWith("# Business news: Policy", plainMd, StringComparison.Ordinal);
+
+        // With route metadata override: projection aligns with visible page title while explicit seoTitle stays in <title>.
+        var overrideHtml = File.ReadAllText(Path.Combine(site.Output, "categories", "market-watch", "index.html"));
+        using var overrideJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "content", "categories", "market-watch", "index.html.json")));
+        var overrideMd = File.ReadAllText(Path.Combine(site.Output, "content", "categories", "market-watch", "index.html.md"));
+        Assert.Contains("<h1>News: Market Watch</h1>", overrideHtml, StringComparison.Ordinal);
+        Assert.Contains("property=\"og:title\" content=\"News: Market Watch\"", overrideHtml, StringComparison.Ordinal);
+        Assert.Contains("<title>Market Watch Briefs", overrideHtml, StringComparison.Ordinal);
+        Assert.Equal("News: Market Watch", overrideJson.RootElement.GetProperty("title").GetString());
+        Assert.StartsWith("# News: Market Watch", overrideMd, StringComparison.Ordinal);
+    }
+
     private sealed class ProjectionFailureStore(CancellationTokenSource? cancel) : IContentBodyStore
     {
         public Task<ContentBody> GetAsync(ContentDocument document, CancellationToken cancellationToken = default)
