@@ -285,7 +285,7 @@ public static class ConfigValidator
                     }
                 }
 
-                if (defaults.All(prefix => SharedAssetsPath.IsInside(prefix, mediaPrefix)))
+                if (!shared.IncludeMedia && defaults.All(prefix => SharedAssetsPath.IsInside(prefix, mediaPrefix)))
                 {
                     throw new ConfigException(
                         "site.sharedAssets.paths is not set, but content.media.urlBase covers every default shared prefix. Set site.sharedAssets.paths to a prefix outside content.media.urlBase.",
@@ -336,7 +336,7 @@ public static class ConfigValidator
                     DiagnosticCode.ConfigInvalidValue);
             }
 
-            if (SharedAssetsPath.IsInside(normalized, mediaPrefix))
+            if (!shared.IncludeMedia && SharedAssetsPath.IsInside(normalized, mediaPrefix))
             {
                 throw new ConfigException(
                     $"{field} '{raw}' is inside content.media.urlBase; media sharing is not supported.",

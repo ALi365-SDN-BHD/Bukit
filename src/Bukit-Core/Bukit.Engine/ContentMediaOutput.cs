@@ -16,6 +16,7 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
     private static partial Regex SrcsetUrl();
     private readonly ConcurrentDictionary<(string Id, ContentBodyRef Body), Lazy<Task<ContentBody>>> _bodies = new();
     private readonly ConcurrentDictionary<string, byte> _references = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _sharedReferences = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _fallbacks = new(StringComparer.Ordinal);
     // Rendered pages that link to each placeholder, recorded while ValidateOutputs rereads them.
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _fallbackPages = new(StringComparer.Ordinal);
@@ -174,6 +175,14 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
             if (!planned.Contains(relative) || !File.Exists(FileWriter.GetSafeFullPath(context.OutputDir, relative)))
                 throw new IOException($"Referenced localized media output is missing: {relative}");
         }
+        if (context.SharedAssets is { IncludeMedia: true } sharedMediaScope)
+        {
+            foreach (var relative in _sharedReferences.Keys.Select(path => _mediaPrefix.TrimStart('/') + "/" + path))
+            {
+                if (!File.Exists(FileWriter.GetSafeFullPath(sharedMediaScope.OutputRoot, relative)))
+                    throw new IOException($"Referenced localized media output is missing: {relative}");
+            }
+        }
         foreach (var relative in _fallbacks.Keys.Order(StringComparer.Ordinal))
         {
             if (context.SharedAssets is { } sharedAssets &&
@@ -248,8 +257,13 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
             var relative = path[(prefix.Length + 1)..];
             FileWriter.GetSafeFullPath(context.MediaDownloadDir, relative);
             if (relative.Contains('\\')) throw new IOException("Localized media URL contains an invalid path separator.");
-            if (collect) _references.TryAdd(relative, 0);
-            return _baseUrl + _mediaPrefix + "/" + string.Join('/', relative.Split('/').Select(Uri.EscapeDataString)) + suffix;
+            var reuseShared = CanReuseRootSharedMedia(relative);
+            if (collect)
+            {
+                if (reuseShared) _sharedReferences.TryAdd(relative, 0);
+                else _references.TryAdd(relative, 0);
+            }
+            return (reuseShared ? _rootBaseUrl : _baseUrl) + _mediaPrefix + "/" + string.Join('/', relative.Split('/').Select(Uri.EscapeDataString)) + suffix;
         }
         var fallback = _effective.DefaultImageUrl;
         if (path == fallback || path == _baseUrl + fallback || path == _rootBaseUrl + fallback)
@@ -265,5 +279,58 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
                 : _baseUrl) + fallback + suffix;
         }
         return value;
+    }
+
+    private bool CanReuseRootSharedMedia(string relative)
+    {
+        if (context.SharedAssets is not { IncludeMedia: true } sharedAssets ||
+            string.Equals(_baseUrl, _rootBaseUrl, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var siteRelative = _mediaPrefix.TrimStart('/') + "/" + relative;
+        if (!sharedAssets.Contains(siteRelative))
+        {
+            return false;
+        }
+
+        var sourcePath = FileWriter.GetSafeFullPath(context.MediaDownloadDir, relative);
+        var rootOutputPath = FileWriter.GetSafeFullPath(sharedAssets.OutputRoot, siteRelative);
+        return File.Exists(sourcePath) && File.Exists(rootOutputPath) && FilesEqual(sourcePath, rootOutputPath);
+    }
+
+    private static bool FilesEqual(string leftPath, string rightPath)
+    {
+        var leftInfo = new FileInfo(leftPath);
+        var rightInfo = new FileInfo(rightPath);
+        if (leftInfo.Length != rightInfo.Length)
+        {
+            return false;
+        }
+
+        using var left = File.OpenRead(leftPath);
+        using var right = File.OpenRead(rightPath);
+        Span<byte> leftBuffer = stackalloc byte[4096];
+        Span<byte> rightBuffer = stackalloc byte[4096];
+        while (true)
+        {
+            var leftRead = left.Read(leftBuffer);
+            var rightRead = right.Read(rightBuffer);
+            if (leftRead != rightRead)
+            {
+                return false;
+            }
+
+            if (leftRead == 0)
+            {
+                return true;
+            }
+
+            if (!leftBuffer[..leftRead].SequenceEqual(rightBuffer[..rightRead]))
+            {
+                return false;
+            }
+        }
     }
 }

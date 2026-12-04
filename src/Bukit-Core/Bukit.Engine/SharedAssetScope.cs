@@ -21,7 +21,8 @@ internal sealed class SharedAssetScope
         IReadOnlyList<string> canonicalPrefixes,
         string outputRoot,
         string rootBaseUrl,
-        StringComparer comparer)
+        StringComparer comparer,
+        bool includeMedia)
     {
         _includes = includes;
         _excludes = excludes;
@@ -29,6 +30,7 @@ internal sealed class SharedAssetScope
         OutputRoot = outputRoot;
         RootBaseUrl = rootBaseUrl;
         Comparer = comparer;
+        IncludeMedia = includeMedia;
         _comparison = comparer.Equals(StringComparer.OrdinalIgnoreCase)
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
@@ -38,6 +40,7 @@ internal sealed class SharedAssetScope
     internal string OutputRoot { get; }
     internal string RootBaseUrl { get; }
     internal StringComparer Comparer { get; }
+    internal bool IncludeMedia { get; }
 
     internal static SharedAssetScope? TryCreate(
         AppConfig config,
@@ -58,7 +61,9 @@ internal sealed class SharedAssetScope
         var output = Path.GetFullPath(outputRoot);
         var comparer = OutputDestinationIdentityComparer.ForOutputRoot(output);
         var includes = ReadIncludes(config, logger, comparer);
-        var excludes = ReadExcludes(config, comparer);
+        var excludes = config.Site.SharedAssets.IncludeMedia
+            ? new List<string>()
+            : ReadExcludes(config, comparer);
         var canonical = includes
             .Concat(excludes)
             .Distinct(comparer)
@@ -71,7 +76,8 @@ internal sealed class SharedAssetScope
             canonical,
             output,
             BuildPathUtils.NormalizeBaseUrl(config.Site.BaseUrl),
-            comparer);
+            comparer,
+            config.Site.SharedAssets.IncludeMedia);
     }
 
     internal bool Contains(string relativePath)

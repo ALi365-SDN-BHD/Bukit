@@ -98,6 +98,10 @@ public sealed record SharedAssetsConfig
 {
     public bool Enabled { get; init; }
     public IReadOnlyList<string>? Paths { get; init; }
+
+    /// <summary>When true, non-root language variants reuse identical localized media files already written at the root output.</summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    internal bool IncludeMedia { get; init; }
 }
 
 public sealed record SeoConfig

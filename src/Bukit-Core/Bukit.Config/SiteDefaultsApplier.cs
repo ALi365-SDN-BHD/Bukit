@@ -231,7 +231,8 @@ internal static partial class SiteDefaultsApplier
         return new SharedAssetsConfig
         {
             Enabled = ConfigYamlHelpers.GetOptionalBool(sharedNode, "enabled") ?? false,
-            Paths = pathsNode is null ? null : paths
+            Paths = pathsNode is null ? null : paths,
+            IncludeMedia = ConfigYamlHelpers.GetOptionalBool(sharedNode, "includeMedia") ?? false
         };
     }
 

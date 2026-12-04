@@ -516,7 +516,8 @@ public static class ConfigJsonSchemaGenerator
     private static JsonObject SharedAssetsSchema()
         => Obj(("type", "object"), ("properties", Obj(
             ("enabled", BoolSchema(false)),
-            ("paths", StringArraySchema()))));
+            ("paths", StringArraySchema()),
+            ("includeMedia", BoolSchema(false)))));
 
     private static JsonObject SiteLanguageIdentitySchema()
         => Obj(("type", "object"), ("properties", Obj(

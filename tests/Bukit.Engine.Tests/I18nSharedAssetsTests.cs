@@ -514,6 +514,101 @@ public sealed class I18nSharedAssetsTests
             item.Code == "seo.twitter_image_external_unverified");
     }
 
+    [Fact]
+    public void SharingEnabledWithIncludeMedia_ReusesIdenticalRootMediaAndKeepsDifferentOrVariantOnlyMedia()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"bukit-shared-media-{Guid.NewGuid():N}");
+        try
+        {
+            var mediaDir = Path.Combine(root, "media");
+            var rootUploads = Path.Combine(root, "dist", "assets", "uploads");
+            var zhUploads = Path.Combine(root, "dist", "zh-CN", "assets", "uploads");
+            Directory.CreateDirectory(mediaDir);
+            Directory.CreateDirectory(rootUploads);
+            Directory.CreateDirectory(zhUploads);
+
+            var sharedBytes = "identical-photo-bytes"u8.ToArray();
+            File.WriteAllBytes(Path.Combine(mediaDir, "shared-photo.jpg"), sharedBytes);
+            File.WriteAllBytes(Path.Combine(rootUploads, "shared-photo.jpg"), sharedBytes);
+
+            File.WriteAllBytes(Path.Combine(mediaDir, "localized.jpg"), "zh-localized-bytes"u8.ToArray());
+            File.WriteAllBytes(Path.Combine(rootUploads, "localized.jpg"), "en-localized-bytes"u8.ToArray());
+
+            File.WriteAllBytes(Path.Combine(mediaDir, "zh-only.jpg"), "zh-only-bytes"u8.ToArray());
+
+            var config = new AppConfig
+            {
+                Site = new SiteConfig
+                {
+                    Name = "t",
+                    Title = "t",
+                    BaseUrl = "/",
+                    Url = "https://example.com",
+                    Languages = ["en", "zh-CN"],
+                    DefaultLanguage = "en",
+                    DefaultLanguageInSubdir = false,
+                    SharedAssets = new SharedAssetsConfig { Enabled = true, IncludeMedia = true }
+                },
+                Content = new ContentConfig
+                {
+                    Media = new MediaConfig { DownloadToLocal = true, DownloadDir = mediaDir }
+                }
+            };
+            var scope = SharedAssetScope.TryCreate(config, ["en", "zh-CN"], Path.Combine(root, "dist"), logger: null)!;
+            var context = new BuildVariantContext(
+                config with { Site = config.Site with { Language = "zh-CN", BaseUrl = "/zh-CN/" } },
+                root,
+                new ConfigOverrides(),
+                [],
+                CanonicalContentGraph.Empty,
+                NullContentBodyStore.Instance,
+                Path.Combine(root, "dist", "zh-CN"),
+                "/zh-CN",
+                root,
+                root,
+                root,
+                mediaDir,
+                new Dictionary<string, IReadOnlyList<Bukit.Rendering.SeoAlternateModel>>(),
+                "/",
+                "zh-CN",
+                "en",
+                DateTimeOffset.UnixEpoch,
+                SharedAssets: scope);
+
+            var output = new ContentMediaOutput(context);
+            var document = ContentDocument.Create(
+                "story",
+                "Story",
+                "story",
+                DateTimeOffset.UnixEpoch,
+                "<img src=\"/assets/uploads/shared-photo.jpg\" /><img src=\"/assets/uploads/localized.jpg\" /><img src=\"/assets/uploads/zh-only.jpg\" />");
+
+            var normalized = output.NormalizeDocument(document, collect: true);
+            Assert.Contains("src=\"/assets/uploads/shared-photo.jpg\"", normalized.Body.Html, StringComparison.Ordinal);
+            Assert.Contains("src=\"/zh-CN/assets/uploads/localized.jpg\"", normalized.Body.Html, StringComparison.Ordinal);
+            Assert.Contains("src=\"/zh-CN/assets/uploads/zh-only.jpg\"", normalized.Body.Html, StringComparison.Ordinal);
+
+            var planned = output.Plan(new RecordingLogger(), CancellationToken.None);
+            Assert.DoesNotContain(planned, item => item.Destination.EndsWith("shared-photo.jpg", StringComparison.Ordinal));
+            Assert.Contains(planned, item => item.Destination == "assets/uploads/localized.jpg");
+            Assert.Contains(planned, item => item.Destination == "assets/uploads/zh-only.jpg");
+
+            foreach (var item in planned)
+            {
+                File.Copy(item.Source, Path.Combine(root, "dist", "zh-CN", item.Destination), overwrite: true);
+            }
+
+            output.ValidateOutputs(planned);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     private static SiteBuilder CreateSite()
     {
         var site = new SiteBuilder("i18n-site");
@@ -533,7 +628,7 @@ public sealed class I18nSharedAssetsTests
         return site;
     }
 
-    private static void WriteSite(SiteBuilder site, bool enabled, bool clean, string paths = "", string baseUrl = "/")
+    private static void WriteSite(SiteBuilder site, bool enabled, bool clean, string paths = "", string baseUrl = "/", bool includeMedia = false)
     {
         var path = Path.Combine(site.Root, "site.yaml");
         var yaml = File.ReadAllText(Path.Combine(site.Root, ".site-base.yaml"))
@@ -544,6 +639,7 @@ public sealed class I18nSharedAssetsTests
                   baseUrl: "{{baseUrl}}"
                   sharedAssets:
                     enabled: {{enabled.ToString().ToLowerInvariant()}}
+                    includeMedia: {{includeMedia.ToString().ToLowerInvariant()}}
                 {{(string.IsNullOrEmpty(paths) ? string.Empty : $"    paths: {paths}")}}
                 """, StringComparison.Ordinal);
         File.WriteAllText(path, yaml);

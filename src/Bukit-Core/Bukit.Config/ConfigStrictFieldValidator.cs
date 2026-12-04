@@ -118,8 +118,9 @@ internal static class ConfigStrictFieldValidator
         RequireOnly(site, SiteKeys, "site");
         if (Map(site, "sharedAssets") is { } sharedAssets)
         {
-            RequireOnly(sharedAssets, Set("enabled", "paths"), "site.sharedAssets");
+            RequireOnly(sharedAssets, Set("enabled", "paths", "includeMedia"), "site.sharedAssets");
             RequireBooleanIfPresent(sharedAssets, "enabled", "site.sharedAssets.enabled");
+            RequireBooleanIfPresent(sharedAssets, "includeMedia", "site.sharedAssets.includeMedia");
             _ = Seq(sharedAssets, "paths", "site.sharedAssets.paths");
         }
 
