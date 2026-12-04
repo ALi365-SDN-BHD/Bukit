@@ -256,6 +256,32 @@ internal static class RepresentationAuditRules
             return false;
         }
 
+        var normalizedActual = NormalizeRoute(actual);
+        var normalizedExpected = NormalizeRoute(document.RouteUrl);
+        var normalizedBaseUrl = NormalizeBasePrefix(document.ProjectionBaseUrl);
+        if (!string.IsNullOrEmpty(normalizedBaseUrl))
+        {
+            // Merged audit with non-root baseUrl: document.RouteUrl carries baseUrl + language root.
+            if (string.Equals(CombinePrefix(normalizedBaseUrl, normalizedActual), normalizedExpected, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // Variant audit: document.RouteUrl is variant-relative, actual carries the language root.
+            if (string.Equals(CombinePrefix(normalizedBaseUrl, normalizedExpected), normalizedActual, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var lastSegment = normalizedBaseUrl.Trim('/').Split('/')[^1];
+            if (!string.IsNullOrEmpty(document.Language) &&
+                string.Equals(lastSegment, document.Language.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(CombinePrefix("/" + lastSegment, normalizedExpected), normalizedActual, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
         var normalizedOutputPath = document.OutputPath.Replace('\\', '/');
         var slash = normalizedOutputPath.IndexOf('/', StringComparison.Ordinal);
         if (slash <= 0)
@@ -269,10 +295,23 @@ internal static class RepresentationAuditRules
             return false;
         }
 
-        var normalizedActual = NormalizeRoute(actual);
-        var prefixedActual = NormalizeRoute("/" + firstSegment.Trim('/') + (normalizedActual == "/" ? "/" : normalizedActual));
-        return string.Equals(prefixedActual, NormalizeRoute(document.RouteUrl), StringComparison.OrdinalIgnoreCase);
+        var prefixedActual = CombinePrefix("/" + firstSegment.Trim('/'), normalizedActual);
+        return string.Equals(prefixedActual, normalizedExpected, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static string NormalizeBasePrefix(string? baseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = baseUrl.Trim().Trim('/');
+        return string.IsNullOrEmpty(trimmed) ? string.Empty : "/" + trimmed;
+    }
+
+    private static string CombinePrefix(string prefix, string normalizedRoute)
+        => NormalizeRoute(prefix + (normalizedRoute == "/" ? "/" : normalizedRoute));
 
     private static string NormalizeRoute(string route)
     {

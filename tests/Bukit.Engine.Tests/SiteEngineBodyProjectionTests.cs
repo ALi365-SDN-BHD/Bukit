@@ -304,6 +304,77 @@ public sealed partial class SiteEngineIntegrationTests
         finally { CleanupDir(root); }
     }
 
+    [Fact, Trait("Category", "Integration")]
+    public async Task ContentProjection_PrefixesNonRootLanguageRoute_PreservesCustomCanonicalAndSingleLanguageSubpath()
+    {
+        using var site = new Infrastructure.SiteBuilder("i18n-site");
+        var siteYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
+        site.Sandbox.Write("content/en/about.md", """
+            ---
+            title: About Root
+            collection: page
+            language: en
+            ---
+            Root about page.
+            """);
+        site.Sandbox.Write("content/zh/about.md", """
+            ---
+            title: About ZH
+            collection: page
+            language: zh-CN
+            canonical: https://canonical.example/custom-zh-about/
+            ---
+            Non-root about page with custom canonical.
+            """);
+
+        await site.BuildAsync(clean: true);
+
+        using var rootJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "content", "about", "index.html.json")));
+        Assert.Equal("/about/", rootJson.RootElement.GetProperty("route").GetString());
+        Assert.Contains("- Route: /about/", File.ReadAllText(Path.Combine(site.Output, "content", "about", "index.html.md")), StringComparison.Ordinal);
+
+        using var zhJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "zh-CN", "content", "about", "index.html.json")));
+        Assert.Equal("/zh-CN/about/", zhJson.RootElement.GetProperty("route").GetString());
+        Assert.Equal("https://canonical.example/custom-zh-about/", zhJson.RootElement.GetProperty("canonical").GetString());
+        Assert.Contains("- Route: /zh-CN/about/", File.ReadAllText(Path.Combine(site.Output, "zh-CN", "content", "about", "index.html.md")), StringComparison.Ordinal);
+
+        foreach (var auditPath in new[]
+        {
+            Path.Combine(site.Output, ".bukit", "publish-audit-report.json"),
+            Path.Combine(site.Output, "zh-CN", ".bukit", "publish-audit-report.json")
+        })
+        {
+            using var audit = JsonDocument.Parse(File.ReadAllText(auditPath));
+            var codes = audit.RootElement.GetProperty("issues").EnumerateArray()
+                .Select(issue => issue.GetProperty("code").GetString())
+                .ToList();
+            Assert.DoesNotContain("publish.representation_json_mismatch", codes);
+            Assert.DoesNotContain("publish.representation_markdown_mismatch", codes);
+        }
+
+        // Single-language subpath deployment keeps route without baseUrl.
+        using var single = new Infrastructure.SiteBuilder("i18n-site");
+        var singleYaml = File.ReadAllText(Path.Combine(single.Root, "site.yaml"))
+            .Replace("    - zh-CN\n", string.Empty, StringComparison.Ordinal)
+            .Replace("  defaultLanguage: en", "  defaultLanguage: en\n  baseUrl: \"/docs/\"", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(single.Root, "site.yaml"), singleYaml);
+        single.Sandbox.Write("content/en/about.md", """
+            ---
+            title: Single Subpath About
+            collection: page
+            language: en
+            ---
+            Single language subpath page.
+            """);
+
+        await single.BuildAsync(clean: true);
+
+        using var singleJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(single.Output, "content", "about", "index.html.json")));
+        Assert.Equal("/about/", singleJson.RootElement.GetProperty("route").GetString());
+    }
+
     private sealed class ProjectionFailureStore(CancellationTokenSource? cancel) : IContentBodyStore
     {
         public Task<ContentBody> GetAsync(ContentDocument document, CancellationToken cancellationToken = default)

@@ -94,12 +94,17 @@ internal sealed class DefaultContentProjectionWriter : IContentProjectionWriter
         {
             var languageFallback = ContentLanguageFallback.ForSite(context.Config.Site);
             var timeZone = TimeZoneResolver.ResolveOrUtc(context.Config.Site.Timezone);
+            var languagePrefix = I18nOutputLayout.For(context.Config.Site)
+                .RelativeOutputPrefix(context.Config.Site.Language);
             return routedDocuments
                 .Select(document =>
                 {
                     var key = BuildPathUtils.NormalizeRelPath(document.Route.OutputPath);
                     context.SeoIndex.TryGetValue(key, out var entry);
                     context.SeoModels.TryGetValue(key, out var model);
+                    var publicRoute = string.IsNullOrEmpty(languagePrefix)
+                        ? document.Route.Url
+                        : I18nRootProjectionPath.CombineBaseUrl("/" + languagePrefix, document.Route.Url);
                     return new ContentProjectionDocumentContext(
                         context.OutputDir,
                         document.Document.Record,
@@ -108,7 +113,8 @@ internal sealed class DefaultContentProjectionWriter : IContentProjectionWriter
                         model,
                         context.BaseUrl,
                         languageFallback,
-                        timeZone);
+                        timeZone,
+                        publicRoute);
                 })
                 .ToArray();
         }
@@ -207,7 +213,8 @@ internal sealed record ContentProjectionDocumentContext(
     SeoModel? SeoModel,
     string BaseUrl = "/",
     string? LanguageFallback = null,
-    TimeZoneInfo? TimeZone = null)
+    TimeZoneInfo? TimeZone = null,
+    string? PublicRoute = null)
 {
     /// <summary>The page language, or the site language for an undetermined page of a single-language site.</summary>
     internal string Language => ContentLanguageFallback.Resolve(Record.Presentation.Language, LanguageFallback)!;
@@ -232,13 +239,14 @@ internal sealed class JsonContentDocumentProjection : IPublishProjection
         var entry = context.SeoIndexEntry;
         var model = context.SeoModel;
         var publicId = PublicContentProjectionPolicy.ResolvePublicId(record, route.Url);
+        var publicRoute = context.PublicRoute ?? route.Url;
         var path = ContentProjectionPaths.GetContentProjectionBasePath(context.OutputDir, route) + ".json";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var projection = new ContentProjectionDocument(
             Id: publicId,
             Slug: record.Identity.Slug,
             CanonicalUrlKey: publicId,
-            Route: route.Url,
+            Route: publicRoute,
             Title: record.Presentation.Title,
             Summary: record.Presentation.Summary,
             Body: record.Presentation.Body,
@@ -298,9 +306,10 @@ internal sealed class MarkdownContentDocumentProjection : IPublishProjection
         var path = ContentProjectionPaths.GetContentProjectionBasePath(context.OutputDir, route) + ".md";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var sb = new StringBuilder();
+        var publicRoute = context.PublicRoute ?? route.Url;
         sb.AppendLine($"# {record.Presentation.Title}");
         sb.AppendLine();
-        sb.AppendLine($"- Route: {route.Url}");
+        sb.AppendLine($"- Route: {publicRoute}");
         sb.AppendLine($"- Language: {context.Language}");
         sb.AppendLine($"- Type: {record.Identity.ContentType}");
         sb.AppendLine($"- Review Status: {record.Trust.ReviewStatus}");
