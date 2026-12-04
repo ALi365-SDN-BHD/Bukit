@@ -22,7 +22,7 @@ internal sealed class SeoRouteMapBuilder
         _baseUrl = baseUrl;
     }
 
-    internal void Add(SeoIndexEntry entry, SeoModel? model, ContentRecord? record)
+    internal void Add(SeoIndexEntry entry, SeoModel? model, ContentRecord? record, string? variantLanguage = null)
     {
         var requestedCanonical = string.IsNullOrWhiteSpace(model?.Canonical)
             ? entry.Canonical
@@ -30,7 +30,9 @@ internal sealed class SeoRouteMapBuilder
         var canonical = IsValidObservabilityCanonical(requestedCanonical)
             ? requestedCanonical
             : SafeRelativeCanonical(entry.Route.Url);
-        var language = record?.Presentation.Language;
+        var language = record is not null
+            ? record.Presentation.Language
+            : string.IsNullOrWhiteSpace(variantLanguage) ? null : variantLanguage.Trim();
         _routes.Add(new SeoRouteMapEntry(
             SeoObservationIdentity.CreateRouteKey(entry.Route.Url, canonical),
             SeoObservationIdentity.CreateContentKey(record, language ?? string.Empty),

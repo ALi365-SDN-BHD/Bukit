@@ -22,7 +22,8 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         bool requireHreflangTargets = true,
         IReadOnlyList<PublishProjectionResult>? projectionResults = null,
         IReadOnlyDictionary<string, ContentDocument>? documentsByOutputPath = null,
-        AuditOutputReadPaths? readPaths = null)
+        AuditOutputReadPaths? readPaths = null,
+        IReadOnlyDictionary<string, string>? routeLanguages = null)
     {
         return BuildPublishAuditCore(
             config,
@@ -33,6 +34,7 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             requireHreflangTargets,
             projectionResults,
             documentsByOutputPath,
-            readPaths);
+            readPaths,
+            routeLanguages);
     }
 }

@@ -53,6 +53,7 @@ internal static partial class SeoAuditReportWriter
         var records = new List<ContentRecord>();
         var entities = new List<EntityRecord>();
         var documentsByOutputPath = new Dictionary<string, ContentDocument>(StringComparer.OrdinalIgnoreCase);
+        var routeLanguages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var result in results)
         {
             foreach (var (key, document) in SearchIndexDocuments.BuildDocumentMap(result.RoutedDocuments.Concat(result.DerivedDocuments)))
@@ -63,6 +64,7 @@ internal static partial class SeoAuditReportWriter
             foreach (var (key, entry) in result.SeoIndex)
             {
                 var mergedKey = BuildMergedKey(result.Language, key, outputPrefixes);
+                routeLanguages[mergedKey] = result.Language;
                 seoIndex[mergedKey] = entry with
                 {
                     Route = new RouteInfo(
@@ -98,7 +100,8 @@ internal static partial class SeoAuditReportWriter
             ? config
             : config with { Site = config.Site with { Language = rootLanguage } };
         var auditResult = MachineReadabilityTrustAuditBuilder.Build(auditConfig, outputDir, seoIndex, seoModels,
-            new CanonicalContentGraph(records, entities), requireHreflangTargets: true, actualProjections, documentsByOutputPath);
+            new CanonicalContentGraph(records, entities), requireHreflangTargets: true, actualProjections, documentsByOutputPath,
+            routeLanguages: routeLanguages);
         WriteReport(outputDir, auditResult, logger, logIssues: false);
         LogIssues(WithVariantIssues(auditResult.SeoReport.Issues, variantIssues ?? []), logger);
         return auditResult.SeoReport;

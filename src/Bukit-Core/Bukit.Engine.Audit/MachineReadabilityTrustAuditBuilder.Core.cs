@@ -19,7 +19,8 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         bool requireHreflangTargets = true,
         IReadOnlyList<PublishProjectionResult>? projectionResults = null,
         IReadOnlyDictionary<string, ContentDocument>? documentsByOutputPath = null,
-        AuditOutputReadPaths? readPaths = null)
+        AuditOutputReadPaths? readPaths = null,
+        IReadOnlyDictionary<string, string>? routeLanguages = null)
     {
         contentGraph ??= CanonicalContentGraph.Empty;
         var inclusion = new PublishOutputInclusion(seoIndex.Values, projectionResults);
@@ -59,7 +60,17 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         {
             seoModels.TryGetValue(key, out var model);
             var record = ResolveRecordForEntry(recordsById, entry, config.Site.Language, config.Site.BaseUrl);
-            routeMapBuilder.Add(entry, model, record);
+            string? variantLanguage = null;
+            if (routeLanguages is not null)
+            {
+                routeLanguages.TryGetValue(key, out variantLanguage);
+            }
+            else if (!string.IsNullOrWhiteSpace(config.Site.Language))
+            {
+                variantLanguage = config.Site.Language.Trim();
+            }
+
+            routeMapBuilder.Add(entry, model, record, variantLanguage);
             var outputPath = Path.Combine(outputDir, entry.Route.OutputPath);
             var outputExists = File.Exists(outputPath);
             var html = outputExists ? File.ReadAllText(outputPath) : null;

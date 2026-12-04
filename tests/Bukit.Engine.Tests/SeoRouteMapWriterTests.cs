@@ -204,11 +204,72 @@ public sealed class SeoRouteMapWriterTests : IDisposable
 
         var staticRoute = routes.Single(route => route.GetProperty("route").GetString() == "/static/");
         Assert.Equal(JsonValueKind.Null, staticRoute.GetProperty("contentKey").ValueKind);
-        Assert.Equal(JsonValueKind.Null, staticRoute.GetProperty("language").ValueKind);
+        Assert.Equal("zh-CN", staticRoute.GetProperty("language").GetString());
         Assert.Equal(JsonValueKind.Null, staticRoute.GetProperty("contentType").ValueKind);
         Assert.Equal(JsonValueKind.Null, staticRoute.GetProperty("collection").ValueKind);
         Assert.Equal(JsonValueKind.Null, staticRoute.GetProperty("publishedAt").ValueKind);
         Assert.Equal(JsonValueKind.Null, staticRoute.GetProperty("updatedAt").ValueKind);
+    }
+
+    [Fact]
+    public async Task MergedSeoRouteMap_PopulatesVariantLanguageForRootAndSubdirGeneratedPages()
+    {
+        using var site = new Infrastructure.SiteBuilder("i18n-site");
+        var siteYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
+            .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal)
+            + """
+
+              taxonomy:
+                outputMode: pages
+                indexEnabled: true
+                kinds:
+                  - key: tags
+                    indexTemplate: pages/taxonomy.html
+                    termTemplate: pages/taxonomy.html
+                  - key: categories
+                    indexTemplate: pages/taxonomy.html
+                    termTemplate: pages/taxonomy.html
+              """;
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
+        site.Sandbox.Write("layouts/pages/taxonomy.html", "<h1>{{ page.title }}</h1>");
+        site.Sandbox.Write("content/en/post.md", """
+            ---
+            title: Root Post
+            collection: page
+            language: en
+            tags: [news]
+            ---
+            Root tagged page.
+            """);
+        site.Sandbox.Write("content/zh/post.md", """
+            ---
+            title: ZH Post
+            collection: page
+            language: zh-CN
+            tags: [market]
+            ---
+            Subdir tagged page.
+            """);
+
+        await site.BuildAsync(clean: true);
+
+        var mapPath = Path.Combine(site.Output, ".bukit", "seo-route-map.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(mapPath));
+        var routes = document.RootElement.GetProperty("routes").EnumerateArray().ToList();
+
+        Assert.All(routes, route => Assert.NotEqual(JsonValueKind.Null, route.GetProperty("language").ValueKind));
+
+        var rootHome = Assert.Single(routes, route => route.GetProperty("route").GetString() == "/");
+        Assert.Equal("en", rootHome.GetProperty("language").GetString());
+
+        var zhHome = Assert.Single(routes, route => route.GetProperty("route").GetString() == "/zh-CN/");
+        Assert.Equal("zh-CN", zhHome.GetProperty("language").GetString());
+
+        var rootTag = Assert.Single(routes, route => route.GetProperty("route").GetString() == "/tags/news/");
+        Assert.Equal("en", rootTag.GetProperty("language").GetString());
+
+        var zhTag = Assert.Single(routes, route => route.GetProperty("route").GetString() == "/zh-CN/tags/market/");
+        Assert.Equal("zh-CN", zhTag.GetProperty("language").GetString());
     }
 
     public void Dispose()
