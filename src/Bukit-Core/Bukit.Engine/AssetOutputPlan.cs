@@ -163,19 +163,29 @@ internal sealed class AssetOutputPlan
             items = [.. kept];
         }
 
-        if (context.OmittedRootOnlyStatic is { Count: > 0 } rootOnlyStatic)
-        {
-            items = items
-                .Where(item => item.Category != AssetOutputCategory.Static ||
-                               (!MatchesRootOnlyStatic(rootOnlyStatic, item.Destination) &&
-                                !(item.Destination.EndsWith(".html", StringComparison.OrdinalIgnoreCase) &&
-                                  MatchesRootOnlyStatic(rootOnlyStatic, RenderEntry.BuildOutputPathFromStaticHtmlPath(item.Destination)))))
-                .ToArray();
-        }
+        items = FilterRootOnlyStatic(items, context.OmittedRootOnlyStatic);
 
         foreach (var item in items) FileWriter.GetSafeFullPath(context.OutputDir, item.Destination);
         Validate(items, comparer);
         return new AssetOutputPlan(items, comparer, omittedSharedItems);
+    }
+
+    private static AssetOutputItem[] FilterRootOnlyStatic(
+        AssetOutputItem[] items,
+        IReadOnlyList<string>? rootOnlyStatic)
+    {
+        if (rootOnlyStatic is not { Count: > 0 })
+        {
+            return items;
+        }
+
+        return
+        [
+            .. items.Where(item => item.Category != AssetOutputCategory.Static ||
+                                   (!MatchesRootOnlyStatic(rootOnlyStatic, item.Destination) &&
+                                    !(item.Destination.EndsWith(".html", StringComparison.OrdinalIgnoreCase) &&
+                                      MatchesRootOnlyStatic(rootOnlyStatic, RenderEntry.BuildOutputPathFromStaticHtmlPath(item.Destination)))))
+        ];
     }
 
     internal static bool MatchesRootOnlyStatic(IReadOnlyList<string> entries, string relativePath)

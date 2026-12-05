@@ -136,10 +136,12 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
     }
 
     internal IReadOnlyList<string> SharedMediaDestinations
-        => _sharedReferences.Keys
-            .Select(path => _mediaPrefix.TrimStart('/') + "/" + path)
-            .OrderBy(path => path, StringComparer.Ordinal)
-            .ToArray();
+        =>
+        [
+            .. _sharedReferences.Keys
+                .Select(path => _mediaPrefix.TrimStart('/') + "/" + path)
+                .OrderBy(path => path, StringComparer.Ordinal)
+        ];
 
     internal IReadOnlyList<AssetOutputItem> Plan(ILogger logger, CancellationToken cancellationToken)
     {

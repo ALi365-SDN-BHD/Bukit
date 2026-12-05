@@ -129,22 +129,7 @@ public static class ConfigValidator
         ProviderValidators.RejectPathTraversal("theme.layouts", config.Theme.Layouts);
         ProviderValidators.RejectPathTraversal("theme.assets", config.Theme.Assets);
         ProviderValidators.RejectPathTraversal("theme.static", config.Theme.Static);
-        for (var i = 0; i < config.Theme.RootOnlyStatic.Count; i++)
-        {
-            var entry = config.Theme.RootOnlyStatic[i];
-            if (string.IsNullOrWhiteSpace(entry))
-            {
-                throw new ConfigException($"theme.rootOnlyStatic[{i}] must not be empty.", DiagnosticCode.ConfigInvalidValue);
-            }
-
-            var trimmed = entry.Trim();
-            if (Path.IsPathRooted(trimmed) || trimmed.StartsWith('/') || trimmed.StartsWith('\\'))
-            {
-                throw new ConfigException($"theme.rootOnlyStatic[{i}] must be a relative path: '{entry}'.", DiagnosticCode.ConfigInvalidValue);
-            }
-
-            ProviderValidators.RejectPathTraversal($"theme.rootOnlyStatic[{i}]", trimmed);
-        }
+        ValidateRootOnlyStatic(config.Theme.RootOnlyStatic);
         if (config.Theme.Name is not null)
         {
             ProviderValidators.RejectPathTraversal("theme.name", config.Theme.Name);
@@ -258,6 +243,26 @@ public static class ConfigValidator
                 ValidateTaxonomyKindConfig($"taxonomy.kinds[{i}]", kinds[i]);
                 ValidateTaxonomyKindLabels($"taxonomy.kinds[{i}].i18n", kinds[i], config.Site);
             }
+        }
+    }
+
+    private static void ValidateRootOnlyStatic(IReadOnlyList<string> entries)
+    {
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            if (string.IsNullOrWhiteSpace(entry))
+            {
+                throw new ConfigException($"theme.rootOnlyStatic[{i}] must not be empty.", DiagnosticCode.ConfigInvalidValue);
+            }
+
+            var trimmed = entry.Trim();
+            if (Path.IsPathRooted(trimmed) || trimmed.StartsWith('/') || trimmed.StartsWith('\\'))
+            {
+                throw new ConfigException($"theme.rootOnlyStatic[{i}] must be a relative path: '{entry}'.", DiagnosticCode.ConfigInvalidValue);
+            }
+
+            ProviderValidators.RejectPathTraversal($"theme.rootOnlyStatic[{i}]", trimmed);
         }
     }
 

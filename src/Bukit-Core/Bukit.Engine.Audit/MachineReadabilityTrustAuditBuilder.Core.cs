@@ -48,9 +48,7 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             .GroupBy(x => x.Identity.Id, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(x => x.Key, x => x.ToArray(), StringComparer.OrdinalIgnoreCase);
         var trustRequirements = TrustAuditRequirements.From(ContentModelSchemaFactory.FromConfig(config));
-        var feedWindowRoutes = paths.Rss is not null || paths.Atom is not null || paths.JsonFeed is not null
-            ? BuildFeedWindowRoutes(config, seoIndex, recordsById, documentsByOutputPath)
-            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var feedWindowRoutes = ResolveFeedWindowRoutes(config, paths, seoIndex, recordsById, documentsByOutputPath);
         var searchActionExpected = config.Site.Seo.Enabled &&
                                    config.Site.Seo.Schema.SearchAction &&
                                    !string.IsNullOrWhiteSpace(config.Site.Search.Route);
@@ -62,15 +60,7 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         {
             seoModels.TryGetValue(key, out var model);
             var record = ResolveRecordForEntry(recordsById, entry, config.Site.Language, config.Site.BaseUrl);
-            string? variantLanguage = null;
-            if (routeLanguages is not null)
-            {
-                routeLanguages.TryGetValue(key, out variantLanguage);
-            }
-            else if (!string.IsNullOrWhiteSpace(config.Site.Language))
-            {
-                variantLanguage = config.Site.Language.Trim();
-            }
+            var variantLanguage = ResolveVariantLanguage(key, routeLanguages, config.Site.Language);
 
             routeMapBuilder.Add(entry, model, record, variantLanguage);
             var outputPath = Path.Combine(outputDir, entry.Route.OutputPath);
@@ -165,10 +155,7 @@ internal static partial class MachineReadabilityTrustAuditBuilder
                     Llms: llmsKindExpected,
                     LlmsFull: llmsFullKindExpected,
                     Robots: robotsExpected,
-                    AgentManifest: agentManifestExpected))
-            };
-            document = document with
-            {
+                    AgentManifest: agentManifestExpected)),
                 SitemapIncluded = sitemapIncluded,
                 SearchIncluded = searchIncluded,
                 RssIncluded = rssIncluded,
@@ -180,32 +167,19 @@ internal static partial class MachineReadabilityTrustAuditBuilder
                 ManifestIncluded = manifestIncluded
             };
 
-            if (sitemapExpected && sitemapText is not null && !sitemapIncluded)
-            {
-                seoIssues.Add(Warning("seo.sitemap_missing_url", entry.Route.Url, $"Indexable route is missing from sitemap: {entry.Canonical}."));
-            }
-
-            if (!entry.Indexable && sitemapText is not null &&
-                (inclusion.OutputContains(sitemapText, PublishOutputInclusion.SitemapLocNeedle(entry.Canonical)) || isInSitemap(entry.Canonical)))
-            {
-                seoIssues.Add(Error("seo.noindex_in_sitemap", entry.Route.Url, $"Noindex route appears in sitemap: {entry.Canonical}."));
-            }
-
-            if (curation is not null)
-            {
-                if (curation.IsExplicitlyIncluded && !entry.Indexable)
-                {
-                    seoIssues.Add(Warning("geo.llms_include_nonindexable", entry.Route.Url,
-                        $"llms visibility include cannot override noindex; route stays excluded from llms output: {entry.Canonical}."));
-                }
-
-                if (curation.IsExplicitlyExcluded &&
-                    (llmsIncluded || llmsFullIncluded))
-                {
-                    publishIssues.Add(new PublishAuditIssue("warning", "publish.llms_excluded_route_present", entry.Route.Url,
-                        $"Route explicitly excluded from llms appears in llms output: {entry.Canonical}."));
-                }
-            }
+            AnalyzeRouteSitemapAndCurationIssues(
+                entry,
+                sitemapText,
+                sitemapExpected,
+                sitemapIncluded,
+                inclusion,
+                isInSitemap,
+                curation is { IsExplicitlyIncluded: true },
+                llmsExcluded,
+                llmsIncluded,
+                llmsFullIncluded,
+                seoIssues,
+                publishIssues);
 
             if (model is not null)
             {
@@ -353,5 +327,66 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             seoReport,
             PublishAuditBuilder.Build(seoReport, publishDocuments, outputDir, sortedPublishIssues),
             routeMapBuilder.Build(seoReport.GeneratedAt));
+    }
+
+    private static HashSet<string> ResolveFeedWindowRoutes(
+        AppConfig config,
+        AuditOutputReadPaths paths,
+        IReadOnlyDictionary<string, SeoIndexEntry> seoIndex,
+        IReadOnlyDictionary<string, ContentRecord[]> recordsById,
+        IReadOnlyDictionary<string, ContentDocument>? documentsByOutputPath)
+        => paths.Rss is not null || paths.Atom is not null || paths.JsonFeed is not null
+            ? BuildFeedWindowRoutes(config, seoIndex, recordsById, documentsByOutputPath)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    private static string? ResolveVariantLanguage(
+        string key,
+        IReadOnlyDictionary<string, string>? routeLanguages,
+        string? siteLanguage)
+    {
+        if (routeLanguages is not null)
+        {
+            return routeLanguages.TryGetValue(key, out var resolved) ? resolved : null;
+        }
+
+        return string.IsNullOrWhiteSpace(siteLanguage) ? null : siteLanguage.Trim();
+    }
+
+    private static void AnalyzeRouteSitemapAndCurationIssues(
+        SeoIndexEntry entry,
+        string? sitemapText,
+        bool sitemapExpected,
+        bool sitemapIncluded,
+        PublishOutputInclusion inclusion,
+        Func<string?, bool> isInSitemap,
+        bool llmsExplicitlyIncluded,
+        bool llmsExplicitlyExcluded,
+        bool llmsIncluded,
+        bool llmsFullIncluded,
+        List<SeoAuditIssue> seoIssues,
+        List<PublishAuditIssue> publishIssues)
+    {
+        if (sitemapExpected && sitemapText is not null && !sitemapIncluded)
+        {
+            seoIssues.Add(Warning("seo.sitemap_missing_url", entry.Route.Url, $"Indexable route is missing from sitemap: {entry.Canonical}."));
+        }
+
+        if (!entry.Indexable && sitemapText is not null &&
+            (inclusion.OutputContains(sitemapText, PublishOutputInclusion.SitemapLocNeedle(entry.Canonical)) || isInSitemap(entry.Canonical)))
+        {
+            seoIssues.Add(Error("seo.noindex_in_sitemap", entry.Route.Url, $"Noindex route appears in sitemap: {entry.Canonical}."));
+        }
+
+        if (llmsExplicitlyIncluded && !entry.Indexable)
+        {
+            seoIssues.Add(Warning("geo.llms_include_nonindexable", entry.Route.Url,
+                $"llms visibility include cannot override noindex; route stays excluded from llms output: {entry.Canonical}."));
+        }
+
+        if (llmsExplicitlyExcluded && (llmsIncluded || llmsFullIncluded))
+        {
+            publishIssues.Add(new PublishAuditIssue("warning", "publish.llms_excluded_route_present", entry.Route.Url,
+                $"Route explicitly excluded from llms appears in llms output: {entry.Canonical}."));
+        }
     }
 }

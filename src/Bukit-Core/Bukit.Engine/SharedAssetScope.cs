@@ -62,7 +62,7 @@ internal sealed class SharedAssetScope
         var comparer = OutputDestinationIdentityComparer.ForOutputRoot(output);
         var includes = ReadIncludes(config, logger, comparer);
         var excludes = config.Site.SharedAssets.IncludeMedia
-            ? new List<string>()
+            ? []
             : ReadExcludes(config, comparer);
         var canonical = includes
             .Concat(excludes)

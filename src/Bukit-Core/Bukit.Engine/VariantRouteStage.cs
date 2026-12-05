@@ -73,28 +73,14 @@ internal static class VariantRouteStage
         IReadOnlyList<RouteInfo> staticHtmlRoutes = Array.Empty<RouteInfo>();
         if (hasStaticDir && staticRouteTemplate is not null)
         {
-            staticEntries = RenderEntry.ForStaticDir(
-                context.StaticDir,
-                staticRouteTemplate,
-                message => logger.Warn(message),
-                context.Config.Build.PublishDotFiles);
-            if (I18nOutputLayout.For(context.Config.Site) is { IsRootLayout: true } layout &&
-                !layout.IsRootLanguage(context.Config.Site.Language) &&
-                context.Config.Theme.RootOnlyStatic.Count > 0)
-            {
-                staticEntries = staticEntries
-                    .Where(entry =>
-                        !AssetOutputPlan.MatchesRootOnlyStatic(
-                            context.Config.Theme.RootOnlyStatic,
-                            entry.Route.OutputPath) &&
-                        (entry.SourcePath is null ||
-                         !AssetOutputPlan.MatchesRootOnlyStatic(
-                             context.Config.Theme.RootOnlyStatic,
-                             Path.GetRelativePath(context.StaticDir, entry.SourcePath))))
-                    .ToList();
-            }
-
-            staticHtmlRoutes = staticEntries.Select(entry => entry.Route).ToList();
+            staticEntries = FilterRootOnlyStaticEntries(
+                context,
+                RenderEntry.ForStaticDir(
+                    context.StaticDir,
+                    staticRouteTemplate,
+                    message => logger.Warn(message),
+                    context.Config.Build.PublishDotFiles));
+            staticHtmlRoutes = [.. staticEntries.Select(entry => entry.Route)];
         }
         else if (hasStaticDir &&
                  SafeFileEnumerator.EnumerateFiles(context.StaticDir, "*.html").Any())
@@ -147,5 +133,29 @@ internal static class VariantRouteStage
                 logger.Warn($"event=route.url.decoded id={routed.Document.Id} raw=\"{authored.Trim()}\" normalized=\"{decoded}\" hint=fix_url_in_source");
             }
         }
+    }
+
+    private static IReadOnlyList<RenderEntry> FilterRootOnlyStaticEntries(
+        BuildVariantContext context,
+        IReadOnlyList<RenderEntry> staticEntries)
+    {
+        if (I18nOutputLayout.For(context.Config.Site) is not { IsRootLayout: true } layout ||
+            layout.IsRootLanguage(context.Config.Site.Language) ||
+            context.Config.Theme.RootOnlyStatic.Count == 0)
+        {
+            return staticEntries;
+        }
+
+        return
+        [
+            .. staticEntries.Where(entry =>
+                !AssetOutputPlan.MatchesRootOnlyStatic(
+                    context.Config.Theme.RootOnlyStatic,
+                    entry.Route.OutputPath) &&
+                (entry.SourcePath is null ||
+                 !AssetOutputPlan.MatchesRootOnlyStatic(
+                     context.Config.Theme.RootOnlyStatic,
+                     Path.GetRelativePath(context.StaticDir, entry.SourcePath))))
+        ];
     }
 }

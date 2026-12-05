@@ -80,10 +80,12 @@ internal sealed class RoutesReportWriter : IBuildReportWriter
             }
         }
 
-        return entries
-            .OrderBy(entry => entry.Url, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(entry => entry.Language, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        return
+        [
+            .. entries
+                .OrderBy(entry => entry.Url, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(entry => entry.Language, StringComparer.OrdinalIgnoreCase)
+        ];
     }
 
     private static string CombineOutputPath(string outputPrefix, string path)
