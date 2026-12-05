@@ -1,5 +1,6 @@
 using Bukit.Engine.Abstractions.Content;
 using Bukit.Engine.Plugins.BuiltIn;
+using Bukit.Engine.Primitives;
 
 namespace Bukit.Engine;
 
@@ -49,7 +50,7 @@ internal sealed class I18nRootAgentManifestWriter : II18nRootProjectionWriter
                     publicId,
                     publicId,
                     mergedRoute,
-                    record.Presentation.Language,
+                    ContentLanguageFallback.Resolve(record.Presentation.Language, result.Language)!,
                     record.Trust.ReviewStatus,
                     PublicContentProjectionPolicy.SanitizeEntities(record).Select(x => x.Name).ToArray(),
                     DefaultContentProjectionWriter.BuildAgentManifestRepresentationEntries(

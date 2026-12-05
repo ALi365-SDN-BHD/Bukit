@@ -409,21 +409,19 @@ public sealed partial class SiteEngineIntegrationTests
     }
 
     [Fact, Trait("Category", "Integration")]
-    public async Task TaxonomyTermProjectionTitle_MatchesHtmlAndOgTitle_WithAndWithoutRouteMetadata()
+    public async Task TaxonomyTermProjectionTitle_MatchesVisibleHeading_WithAndWithoutSeoOverride()
     {
-        using var site = new Infrastructure.SiteBuilder("i18n-site");
-        var siteYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
-            .Replace("    - zh-CN\n", string.Empty, StringComparison.Ordinal)
-            .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal)
+        using var site = new Infrastructure.SiteBuilder();
+        var siteYaml = File.ReadAllText(site.Sandbox.PathFor("site.yaml"))
             .Replace("  sources:", """
+                  routeMetadata:
+                    source: route_metadata
                   sources:
                     - type: markdown
                       name: route_metadata
                       mode: data
                       markdown:
                         dir: data-routes
-                      routeMetadata:
-                        enabled: true
                 """, StringComparison.Ordinal)
             + """
 
@@ -437,7 +435,7 @@ public sealed partial class SiteEngineIntegrationTests
                     termTemplate: pages/taxonomy.html
               """;
         File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
-        site.Sandbox.Write("layouts/pages/taxonomy.html", "<h1>{{ page.title }}</h1>");
+        site.Sandbox.Write("layouts/pages/taxonomy.html", "<html><head></head><body><h1>{{ page.title }}</h1></body></html>");
         site.Sandbox.Write("content/en/post-plain.md", """
             ---
             title: Plain Category Post
@@ -470,17 +468,19 @@ public sealed partial class SiteEngineIntegrationTests
             route: /categories/market-watch/
             title: "News: Market Watch"
             summary: "Curated market watch summary."
-            seoTitle: "Market Watch Briefs"
+            seo_title: "Market Watch Briefs"
             ---
             """);
         site.Sandbox.Write("data-routes/trade.md", """
             ---
             route: /categories/trade/
-            seoTitle: "Trade SEO Only"
+            summary: "Trade summary."
+            seo_title: "Trade SEO Only"
             ---
+            # Trade outlook
             """);
 
-        await site.BuildAsync(clean: true);
+        await new SiteEngine(new TestLogger()).BuildAsync(site.Config, site.Root, new ConfigOverrides { Clean = true });
 
         // Without route metadata override: HTML h1, og:title and JSON/MD projections all use singularTitlePrefix.
         var plainHtml = File.ReadAllText(Path.Combine(site.Output, "categories", "policy", "index.html"));
@@ -491,22 +491,25 @@ public sealed partial class SiteEngineIntegrationTests
         Assert.Equal("Business news: Policy", plainJson.RootElement.GetProperty("title").GetString());
         Assert.StartsWith("# Business news: Policy", plainMd, StringComparison.Ordinal);
 
-        // With route metadata title + summary override: projection aligns with visible page title and summary while seoTitle stays in <title>.
+        // An explicit SEO title is used in the head. The projections use the visible title and summary.
         var overrideHtml = File.ReadAllText(Path.Combine(site.Output, "categories", "market-watch", "index.html"));
         using var overrideJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "content", "categories", "market-watch", "index.html.json")));
         var overrideMd = File.ReadAllText(Path.Combine(site.Output, "content", "categories", "market-watch", "index.html.md"));
         Assert.Contains("<h1>News: Market Watch</h1>", overrideHtml, StringComparison.Ordinal);
-        Assert.Contains("property=\"og:title\" content=\"News: Market Watch\"", overrideHtml, StringComparison.Ordinal);
+        Assert.Contains("property=\"og:title\" content=\"Market Watch Briefs\"", overrideHtml, StringComparison.Ordinal);
         Assert.Contains("<title>Market Watch Briefs", overrideHtml, StringComparison.Ordinal);
         Assert.Equal("News: Market Watch", overrideJson.RootElement.GetProperty("title").GetString());
         Assert.Equal("Curated market watch summary.", overrideJson.RootElement.GetProperty("summary").GetString());
         Assert.StartsWith("# News: Market Watch", overrideMd, StringComparison.Ordinal);
 
-        // With seoTitle-only route metadata: projection preserves singularTitlePrefix instead of degrading to raw slug.
+        // Without front-matter title, the metadata row inherits its Markdown heading.
+        var tradeHtml = File.ReadAllText(Path.Combine(site.Output, "categories", "trade", "index.html"));
         using var seoOnlyJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(site.Output, "content", "categories", "trade", "index.html.json")));
         var seoOnlyMd = File.ReadAllText(Path.Combine(site.Output, "content", "categories", "trade", "index.html.md"));
-        Assert.Equal("Business news: Trade", seoOnlyJson.RootElement.GetProperty("title").GetString());
-        Assert.StartsWith("# Business news: Trade", seoOnlyMd, StringComparison.Ordinal);
+        Assert.Contains("<h1>Trade outlook</h1>", tradeHtml, StringComparison.Ordinal);
+        Assert.Contains("<title>Trade SEO Only", tradeHtml, StringComparison.Ordinal);
+        Assert.Equal("Trade outlook", seoOnlyJson.RootElement.GetProperty("title").GetString());
+        Assert.StartsWith("# Trade outlook", seoOnlyMd, StringComparison.Ordinal);
     }
 
     private sealed class ProjectionFailureStore(CancellationTokenSource? cancel) : IContentBodyStore

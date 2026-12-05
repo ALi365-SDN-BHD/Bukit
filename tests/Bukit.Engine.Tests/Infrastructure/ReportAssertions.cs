@@ -119,8 +119,9 @@ internal static class ReportAssertions
             Assert.Equal(result.Summary.RouteCount, routeRows.Count(row => row.GetProperty("kind").GetString() != "plugin"));
             foreach (var route in routeRows)
             {
-                var prefix = languages.Length == 0 ? "" : route.GetProperty("language").GetString() + "/";
-                Assert.True(all.ContainsKey(prefix + route.GetProperty("outputPath").GetString()), "Missing reported route output.");
+                var outputPath = route.GetProperty("outputPath").GetString();
+                Assert.NotNull(outputPath);
+                Assert.True(all.ContainsKey(outputPath), $"Missing reported route output: {outputPath}");
             }
         });
         foreach (var prefix in new[] { "" }.Concat(languages.Select(language => language + "/")))
