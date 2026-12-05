@@ -1,13 +1,13 @@
 # i18n-shared-assets Specification
 
 ## Purpose
-Define how root-layout multilingual sites keep one copy of theme assets at the output root and reference it from every language, while preserving per-language pages, media, plugin outputs, and the default-off behavior.
+Define how root-layout multilingual sites share theme assets and optionally reuse localized content media from the output root.
 
 ## Requirements
 
 ### Requirement: Shared assets are opt-in for multilingual root-layout sites
 Bukit SHALL read an optional `site.sharedAssets` object with a boolean
-`enabled` and an optional list `paths`. `enabled` SHALL default to `false`.
+`enabled`, a boolean `includeMedia`, and an optional list `paths`. Both booleans SHALL default to `false`.
 When the site has fewer than two languages, the setting SHALL have no effect,
 and Bukit SHALL log the warning `i18n.config.shared_assets_ignored` when
 `enabled` is `true`. When `enabled` is `true` and
@@ -44,14 +44,14 @@ rules as output destination identity. When `paths` is not set, it SHALL default
 to `assets/`, plus the SCSS output directory when `theme.scss.enabled` is
 `true`, de-duplicated, omitting with a warning an SCSS output directory that
 normalizes to the output root. A configured list SHALL replace the default. When
-sharing is enabled with two or more languages and every default prefix is inside
+sharing is enabled with two or more languages, `paths` is omitted, `includeMedia` is false, and every default prefix is inside
 the media prefix, configuration validation SHALL fail because the effective
 shared set would be empty. The content media prefix, derived from
-`content.media.urlBase`, SHALL always be excluded: an entry equal to or inside
+`content.media.urlBase`, SHALL be excluded when `includeMedia` is false. In that mode an entry equal to or inside
 the media prefix SHALL fail configuration validation, and an entry containing
-the media prefix SHALL have it excluded internally. A path SHALL belong to the
-effective shared set only when it matches at least one configured or default
-prefix and does not match the media prefix. Every rule that refers to shared
+the media prefix SHALL have it excluded internally. With `includeMedia: true`,
+the same configured or default prefixes SHALL apply without the media exclusion.
+Enabling the option SHALL NOT add prefixes. Every rule that refers to shared
 paths SHALL apply to the effective shared set through a single implementation.
 
 #### Scenario: Root prefix rejected
@@ -83,19 +83,19 @@ paths SHALL apply to the effective shared set through a single implementation.
 - **THEN** the effective shared set contains only `assets/`
 
 #### Scenario: Media path under a shared prefix
-- **WHEN** sharing uses the default paths and `content.media.urlBase` is `/assets/uploads`
+- **WHEN** sharing uses the default paths, `includeMedia` is false, and `content.media.urlBase` is `/assets/uploads`
 - **THEN** `assets/css/a.css` belongs to the effective shared set and `assets/uploads/x.jpg` does not
 
 #### Scenario: Default prefixes covered by the media prefix
-- **WHEN** sharing is enabled with two or more languages, `sharedAssets.paths` is not set, and `content.media.urlBase` is `/assets` or `/`
+- **WHEN** sharing is enabled with two or more languages, `includeMedia` is false, `sharedAssets.paths` is not set, and `content.media.urlBase` is `/assets` or `/`
 - **THEN** configuration validation fails because no default shared prefix remains outside the media prefix
 
 #### Scenario: Explicit media prefix rejected
-- **WHEN** `content.media.urlBase` is `/assets/uploads` and `sharedAssets.paths` is `[assets/uploads/]`
+- **WHEN** `includeMedia` is false, `content.media.urlBase` is `/assets/uploads` and `sharedAssets.paths` is `[assets/uploads/]`
 - **THEN** configuration validation fails stating that media sharing is not supported
 
 #### Scenario: Media stays per language
-- **WHEN** sharing uses the default paths and a Chinese post references a media image
+- **WHEN** sharing uses the default paths, `includeMedia` is omitted, and a Chinese post references a media image
 - **THEN** the image is written under `dist/zh-CN/assets/uploads/` and its URL keeps the Chinese base URL
 
 ### Requirement: The default language owns shared assets
@@ -103,8 +103,8 @@ When sharing is enabled, the default language build SHALL plan, write, record,
 and clean its assets exactly as without sharing. Every other language SHALL
 omit from its asset plan each copied or generated output of the theme asset,
 token, or static categories whose destination falls within the effective
-shared set. Pages, templated static files, plugin outputs, projections, and
-media SHALL be planned and written per language unchanged, including when they
+shared set. Pages, templated static files, plugin outputs, and projections
+SHALL be planned and written per language unchanged, including when they
 fall within the effective shared set. The root manifest and language manifest
 formats SHALL NOT change.
 
@@ -127,6 +127,23 @@ formats SHALL NOT change.
 #### Scenario: Plugin output within the shared set
 - **WHEN** sharing uses the default paths and a plugin writes `assets/plugin-data.json` during the Chinese AfterBuild
 - **THEN** the build succeeds and `dist/zh-CN/assets/plugin-data.json` exists
+
+### Requirement: Localized content media reuse is opt-in
+With sharing enabled and `includeMedia: true`, a non-default language SHALL reuse
+a localized source file when its output path falls inside the effective shared
+set and the default language has already written identical bytes at that path.
+The language SHALL reference the root base URL, preserve any query string and
+fragment, and omit the duplicate from its media copy plan. Files outside the
+shared prefixes, files absent at the root, and files with different bytes SHALL
+retain their language-local URLs and outputs.
+
+#### Scenario: Same path with identical or different bytes
+- **WHEN** `includeMedia` is true, `assets/uploads/` is shared, and the English root and Chinese variant have identical `hero.jpg` files but different `map.jpg` files
+- **THEN** the Chinese page references the root hero and its own map, and the Chinese output contains only its version of the map among these two files
+
+#### Scenario: Media prefix selected explicitly
+- **WHEN** `includeMedia` is true, `content.media.urlBase` is `/uploads`, and `sharedAssets.paths` contains `uploads/`
+- **THEN** configuration validation accepts that prefix and files there qualify for the same byte comparison
 
 ### Requirement: The default language builds first when sharing is enabled
 When sharing is enabled, the default language build SHALL complete before any
@@ -174,6 +191,7 @@ When sharing is enabled, every site-relative URL that Bukit itself resolves to
 an absolute or base-prefixed URL, including SEO images, author images, and
 structured data URLs, SHALL use the site root base URL when its path, without
 query string or fragment, falls within the effective shared set, and the current language base URL otherwise.
+Localized content media URLs SHALL follow the media reuse requirement above.
 In a non-default language, when the content media fallback image path falls
 within the effective shared set, its rewritten URL SHALL use the site root base
 URL and media validation SHALL require the file to exist under the shared asset
@@ -196,8 +214,9 @@ Variant size planning and file naming SHALL be a single function that
 distinguishes generated files from `srcset` and WebP candidates, and that is
 used by variant generation, WebP mapping, the `srcset` transform, and the
 shared mapping below. When sharing is enabled, a non-default language build
-SHALL take its shared source images from the image entries omitted from its own
-asset plan, without scanning the shared asset root, and SHALL build a shared
+SHALL use the image entries omitted from its own asset plan and the localized
+media references that reuse a root file to identify shared source images,
+without scanning the shared asset root, and SHALL build a shared
 WebP mapping for them by reading the shared asset root, including a candidate
 only when its file exists and its freshness record is valid for the current
 source. Shared mapping URLs SHALL use the site root base URL. Its WebP picture

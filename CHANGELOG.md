@@ -4,9 +4,11 @@ All notable changes to Bukit will be documented in this file.
 
 ## [Unreleased]
 
+## [2.2.10] - 2026-12-05
+
 - **Multilingual routes, projections, and audits.** Merged `.bukit/routes.json` now prefixes non-root language `url` (including `baseUrl`) and `outputPath` across content, derived, static, and plugin entries. Non-root JSON and Markdown content projections (`<lang>/content/...`) now write language-prefixed public `route` values while preserving single-language subpath `baseUrl` semantics and custom `canonical` values. Variant publish audits skip missing-route warnings for root-owned merged aggregates (`sitemap`, `feed`, `agent-manifest`, `llms`), while the merged root audit continues to verify them. Non-root variant SEO audits now receive the `sharedAssets` read context so same-origin shared social images are verified locally instead of reported as external. Generated pages (home, lists, taxonomy) in `seo-route-map.json` now carry their variant language instead of `null`.
 
-- **Language fallback and taxonomy projection titles.** Undeclared content languages (`und`) now resolve to the owning variant language consistently across content projections, `seo-route-map.json`, `search.json`, and publish audits on multilingual sites. Taxonomy term and index content projections now align their `title` with visible `routeMetadata` overrides when applied.
+- **Language fallback and taxonomy projection titles.** Undeclared content languages (`und`) now resolve to the owning variant language consistently across content projections, `seo-route-map.json`, `search.json`, the merged `agent-manifest.json`, and publish audits on multilingual sites. Taxonomy term and index content projections now align their `title` with visible `routeMetadata` overrides when applied.
 
 - **Root-only static files, shared media opt-in, and worktree diagnostics.** Added `theme.rootOnlyStatic` (relative file paths or directory prefixes) so selected static files such as `404.html` or single-language redirects stay at the output root in multilingual root-layout builds without being copied into non-root language directories. Added `site.sharedAssets.includeMedia` (default `false`) so non-root variants reuse byte-identical media already written at the root output while keeping variant-only or differing-content files under their own language prefix. `i18n-worktree-dirty` errors now include up to five dirty paths from `git status` for faster diagnosis.
 

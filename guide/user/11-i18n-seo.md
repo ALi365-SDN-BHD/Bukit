@@ -214,20 +214,21 @@ site:
   defaultLanguageInSubdir: false
   sharedAssets:
     enabled: true
+    includeMedia: true          # optional; defaults to false
     # paths: [assets/, fonts/]   # optional; replaces the default
 ```
 
 - The default language owns the shared files. It writes the copied/generated theme
   assets, SCSS output, tokens, and static outputs inside the shared prefixes once
-  (default `assets/`, excluding the media prefix), and records them in its own
+  and records them in its own
   manifest. Other languages omit those copied/generated
-  entries; pages, templated static files, plugin outputs, and media are still written
+  entries; pages, templated static files, and plugin outputs are still written
   per language.
 - `paths` is a list of output prefixes. When omitted it is `assets/` plus the enabled
-  SCSS output directory. The media prefix (`content.media.urlBase`, normally
-  `/assets/uploads`) is always excluded; put it in `paths` and validation fails.
-  When every default prefix is inside the media prefix, validation fails; set
-  `paths` to a prefix outside it.
+  SCSS output directory. With the default `includeMedia: false`, the media prefix
+  (`content.media.urlBase`, normally `/assets/uploads`) is excluded. In that mode,
+  an explicit prefix at or below the media prefix fails validation, as does
+  omitting `paths` when the media prefix covers all default prefixes.
 - Templates must reference shared theme assets through `site.asset_base_url`, not
   `site.base_url`. It is the root base URL (`/repo` stays `/repo`, or `/` at the site
   root) while the current language is still available as `site.base_url`. Map a `/`
@@ -236,10 +237,15 @@ site:
   language starts. With parallel languages (`languageJobs > 1`) this adds roughly
   one default-language build to wall time; it is not just an asset-copy delay. The
   benefit is that shared files and image variants exist before the others run.
-- Media images and their variants are not shared in this version; they stay under
-  each language's own base URL. The one exception is a fallback/placeholder whose
-  path lies in the shared set (the default `/assets/images/noneimg-news.jpg`):
-  the default language owns it and other languages reference the root.
+- With `includeMedia: true`, a language can reuse a localized image already in the
+  root output at the same path with identical bytes. The path must match a shared
+  prefix. For example, with the configuration above and a site hosted at `/`,
+  a Chinese page can use `/assets/uploads/hero.jpg` and its available root
+  `srcset` and WebP variants. A Chinese-only image or a different version of
+  the same image uses `/zh-CN/assets/uploads/…`. If media lives under `/uploads`,
+  add `uploads/` to `paths` along with the other prefixes you want to share.
+- A fallback image in the shared set, such as `/assets/images/noneimg-news.jpg`
+  under the default prefixes, uses the root URL in either mode.
 - On a single-language site with the root layout, sharing is ignored with
   `i18n.config.shared_assets_ignored`. The `enabled: true` with
   `defaultLanguageInSubdir: true` validation error applies regardless of language

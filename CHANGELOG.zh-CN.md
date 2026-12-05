@@ -4,9 +4,11 @@ Bukit 所有重要变更都将记录在此文件中。
 
 ## [Unreleased]
 
+## [2.2.10] - 2026-12-05
+
 - **多语言路由清单、内容投影与发布/SEO 审计修复。** 合并后的 `.bukit/routes.json` 现在会为非根语言的内容页、生成页、静态文件和插件输出补齐带语言前缀的 `url`（含 `baseUrl`）与相对总输出根的 `outputPath`。非根语言的 JSON 和 Markdown 内容投影（`<lang>/content/...`）现在写出带语言根目录的公开 `route`，同时保留单语言子路径 `baseUrl` 语义与自定义 `canonical` 的独立性。多语言变体发布审计不再对由根合并阶段接管的聚合产物（`sitemap`、`feed`、`agent-manifest`、`llms`）误报 `missing_route`，根合并审计继续全量核验。非根语言变体 SEO 审计现在正确挂载 `sharedAssets` 读取上下文，本站同源共享社交图会按本地文件校验而不再误报外部未抓取。`seo-route-map.json` 中的生成页（首页、列表、分类与标签）现在写入所属变体语言，不再为 `null`。
 
-- **缺省语言兜底与分类页投影标题对齐。** 未声明 `language`（`und`）的内容在多语言站点下现在统一兜底到所属变体语言，使内容投影、`seo-route-map.json`、`search.json` 与发布审计保持一致。分类索引页与词条页在命中 `routeMetadata` 可见标题覆盖时，其 JSON/Markdown 投影标题现在与页面可见标题保持一致。
+- **缺省语言兜底与分类页投影标题对齐。** 未声明 `language`（`und`）的内容在多语言站点下现在统一兜底到所属变体语言，使内容投影、`seo-route-map.json`、`search.json`、合并后的 `agent-manifest.json` 与发布审计保持一致。分类索引页与词条页在命中 `routeMetadata` 可见标题覆盖时，其 JSON/Markdown 投影标题现在与页面可见标题保持一致。
 
 - **仅根目录静态文件、共享正文媒体与工作区脏路径诊断。** 新增 `theme.rootOnlyStatic`（相对文件路径或目录前缀），多语言根布局构建中可将 `404.html`、单语言跳转页等静态文件仅保留在输出根目录而不复制到其他语言子目录。新增 `site.sharedAssets.includeMedia`（默认 `false`），开启后非根语言变体会复用根输出目录中逐字节相同的媒体文件并改写为根路径，同路径不同内容或变体独有媒体仍保留在各自语言目录。`i18n-worktree-dirty` 报错现在会附带最多 5 条具体脏路径以便排障。
 
