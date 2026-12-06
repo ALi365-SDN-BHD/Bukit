@@ -167,7 +167,7 @@ public static class ConfigLoader
             Scss = SiteDefaultsApplier.ReadScssConfig(themeNode),
             Images = SiteDefaultsApplier.ReadImageOptimizationConfig(themeNode),
             ComponentValidation = themeNode is null ? "off" : ConfigYamlHelpers.GetOptionalString(themeNode, "componentValidation") ?? "off",
-            RootOnlyStatic = themeNode is null ? [] : ConfigYamlHelpers.ReadStringList(themeNode, "rootOnlyStatic") ?? []
+            RootOnlyStatic = SiteDefaultsApplier.ReadRootOnlyStatic(themeNode)
         };
 
         var taxonomy = SiteDefaultsApplier.ReadTaxonomyConfig(taxonomyNode);

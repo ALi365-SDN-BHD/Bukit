@@ -4,6 +4,19 @@ namespace Bukit.Engine.PublishAuditRules;
 
 internal static class RepresentationAuditRules
 {
+    internal const string MissingFileCode = "publish.representation_file_missing";
+    private const string MissingFileSeparator = " representation but the file is missing: ";
+
+    // Worker reports carry the diagnostic text. Scope only its file argument, never a route
+    // substring inside a filename. The producer and the merge use the same separator.
+    internal static string ScopeMissingFileMessage(string message, string outputPrefix)
+    {
+        var separator = message.IndexOf(MissingFileSeparator, StringComparison.Ordinal);
+        return outputPrefix.Length == 0 || separator < 0
+            ? message
+            : message.Insert(separator + MissingFileSeparator.Length, BuildPathUtils.NormalizeRelPath(outputPrefix) + "/");
+    }
+
     internal static void Analyze(PublishDocument document, string outputDir, List<PublishAuditIssue> issues)
     {
         using var agentManifest = new AgentManifestSnapshot(Path.Combine(outputDir, "agent-manifest.json"));
@@ -50,15 +63,14 @@ internal static class RepresentationAuditRules
         }
 
         var relativePath = Path.GetRelativePath(outputDir, paths[0]).Replace(Path.DirectorySeparatorChar, '/');
-        issues.Add(new PublishAuditIssue("error", "publish.representation_file_missing", document.RouteUrl, $"Published content declares {kind} representation but the file is missing: {relativePath}."));
+        issues.Add(new PublishAuditIssue("error", MissingFileCode, document.RouteUrl, $"Published content declares {kind}{MissingFileSeparator}{relativePath}."));
     }
 
     private static IReadOnlyList<string> BuildProjectionPathCandidates(PublishDocument document, string outputDir, string extension)
     {
         var kind = extension == ".json" ? "json" : "markdown";
         var actual = document.ProjectionOutputs.FirstOrDefault(x => x.Kind == kind);
-        var relative = actual?.Path ?? ContentProjectionPaths.GetContentProjectionRelativePath(
-            new Engine.Abstractions.Routing.RouteInfo(document.RouteUrl, document.OutputPath, string.Empty), extension);
+        var relative = actual?.Path ?? document.ProjectionStem + extension;
         return [FileWriter.GetSafeFullPath(outputDir, relative)];
     }
 

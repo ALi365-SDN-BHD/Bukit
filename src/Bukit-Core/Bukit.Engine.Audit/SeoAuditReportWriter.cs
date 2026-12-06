@@ -6,6 +6,7 @@ using Bukit.Engine.Abstractions.Plugins;
 using Bukit.Rendering;
 using Bukit.Engine.Abstractions.Routing;
 using Bukit.Engine.Primitives;
+using Bukit.Engine.PublishAuditRules;
 using Bukit.Shared;
 
 namespace Bukit.Engine;
@@ -53,7 +54,7 @@ internal static partial class SeoAuditReportWriter
         var records = new List<ContentRecord>();
         var entities = new List<EntityRecord>();
         var documentsByOutputPath = new Dictionary<string, ContentDocument>(StringComparer.OrdinalIgnoreCase);
-        var routeLanguages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var routeSources = new Dictionary<string, (string Language, string ProjectionStem)>(StringComparer.OrdinalIgnoreCase);
         foreach (var result in results)
         {
             foreach (var (key, document) in SearchIndexDocuments.BuildDocumentMap(result.RoutedDocuments.Concat(result.DerivedDocuments)))
@@ -64,7 +65,8 @@ internal static partial class SeoAuditReportWriter
             foreach (var (key, entry) in result.SeoIndex)
             {
                 var mergedKey = BuildMergedKey(result.Language, key, outputPrefixes);
-                routeLanguages[mergedKey] = result.Language;
+                routeSources[mergedKey] = (result.Language, BuildMergedKey(result.Language,
+                    ContentProjectionPaths.GetContentProjectionRelativePath(entry.Route), outputPrefixes));
                 seoIndex[mergedKey] = entry with
                 {
                     Route = new RouteInfo(
@@ -101,32 +103,45 @@ internal static partial class SeoAuditReportWriter
             : config with { Site = config.Site with { Language = rootLanguage } };
         var auditResult = MachineReadabilityTrustAuditBuilder.Build(auditConfig, outputDir, seoIndex, seoModels,
             new CanonicalContentGraph(records, entities), requireHreflangTargets: true, actualProjections, documentsByOutputPath,
-            routeLanguages: routeLanguages, mergeIssues: issues => WithVariantIssues(issues, variantIssues ?? []));
+            routeSources: routeSources,
+            mergeIssues: issues => WithVariantIssues(issues, variantIssues ?? [], language => outputPrefixes[language], config.Site.SitemapMode));
         WriteReport(outputDir, auditResult, logger);
         return auditResult.SeoReport;
     }
 
     /// <summary>Logs the language variants' own issues when the merged audit cannot run.</summary>
-    internal static void LogVariantIssues(IReadOnlyList<VariantAuditIssues> variantIssues, ILogger logger)
-        => LogIssues(WithVariantIssues([], variantIssues), logger);
+    internal static void LogVariantIssues(
+        IReadOnlyList<VariantAuditIssues> variantIssues, ILogger logger, Func<string, string> outputPrefix, string? sitemapMode)
+        => LogIssues(WithVariantIssues([], variantIssues, outputPrefix, sitemapMode), logger);
 
     // Language variants write their reports without logging them. Some checks run only there
     // (for example on a per-language sitemap in split mode), so the merged audit adds those issues,
     // with the language prefix on the route, and reports every distinct issue once.
     internal static List<SeoAuditIssue> WithVariantIssues(
         IEnumerable<SeoAuditIssue> mergedIssues,
-        IReadOnlyList<VariantAuditIssues> variantIssues)
+        IReadOnlyList<VariantAuditIssues> variantIssues,
+        Func<string, string> outputPrefix,
+        string? sitemapMode)
     {
         var seen = new HashSet<SeoAuditIssue>();
         var issues = new List<SeoAuditIssue>();
         issues.AddRange(mergedIssues.Where(seen.Add));
+        var isIndexSitemap = string.Equals((sitemapMode ?? "split").Trim(), "index", StringComparison.OrdinalIgnoreCase);
         foreach (var variant in variantIssues)
         {
+            var prefix = outputPrefix(variant.Language);
+            var isRootVariant = prefix.Length == 0;
             foreach (var issue in variant.Issues)
             {
-                var route = ScopeRoute(variant.BaseUrl, issue.Route);
+                var route = ScopeVariantIssueRoute(variant, issue, isRootVariant, isIndexSitemap);
                 // Some messages embed the variant-relative route, so scope it there too.
-                var scoped = issue with { Route = route, Message = ScopeMessage(issue.Message, issue.Route, route) };
+                var scoped = issue with
+                {
+                    Route = route,
+                    Message = issue.Code == RepresentationAuditRules.MissingFileCode
+                        ? RepresentationAuditRules.ScopeMissingFileMessage(issue.Message, prefix)
+                        : route is null ? issue.Message : ScopeMessage(issue.Message, issue.Route, route)
+                };
                 if (seen.Add(scoped))
                 {
                     issues.Add(scoped);
@@ -135,6 +150,37 @@ internal static partial class SeoAuditReportWriter
         }
 
         return issues;
+    }
+
+    private static string? ScopeVariantIssueRoute(
+        VariantAuditIssues variant,
+        SeoAuditIssue issue,
+        bool isRootVariant,
+        bool isIndexSitemap)
+    {
+        if (string.IsNullOrWhiteSpace(issue.Route) || issue.Route == "-")
+        {
+            if (isRootVariant &&
+                string.Equals(issue.Code, "seo.robots_txt_sitemap_missing", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            if (issue.Code is "seo.sitemap_xml_invalid" or "seo.sitemap_xml_invalid_root")
+            {
+                if (isRootVariant && !isIndexSitemap)
+                {
+                    return null;
+                }
+
+                var sitemapPath = isRootVariant && isIndexSitemap
+                    ? "/" + variant.Language.Trim() + "/sitemap.xml"
+                    : "/sitemap.xml";
+                return CombineBaseUrl(variant.BaseUrl, sitemapPath);
+            }
+        }
+
+        return ScopeRoute(variant.BaseUrl, issue.Route);
     }
 
     private static string ScopeRoute(string baseUrl, string? route)

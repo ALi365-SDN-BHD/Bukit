@@ -599,6 +599,21 @@ public sealed class I18nSharedAssetsTests
             }
 
             output.ValidateOutputs(planned);
+
+            // Rendered HTML validation must check the URL prefix actually written in HTML:
+            // root /assets/uploads/ passes against dist/assets/uploads/, while missing /zh-CN/assets/uploads/ fails.
+            File.WriteAllBytes(Path.Combine(rootUploads, "root-only.jpg"), "root-only-bytes"u8.ToArray());
+            var zhRootPage = Path.Combine(root, "dist", "zh-CN", "ok", "index.html");
+            Directory.CreateDirectory(Path.GetDirectoryName(zhRootPage)!);
+            File.WriteAllText(zhRootPage, "<img src=\"/assets/uploads/root-only.jpg\" />");
+            var okItem = new AssetOutputItem("page", "ok/index.html", AssetOutputCategory.Render, Operation: AssetOutputOperation.Render);
+            output.ValidateOutputs([.. planned, okItem]);
+
+            var zhBrokenPage = Path.Combine(root, "dist", "zh-CN", "broken", "index.html");
+            Directory.CreateDirectory(Path.GetDirectoryName(zhBrokenPage)!);
+            File.WriteAllText(zhBrokenPage, "<img src=\"/zh-CN/assets/uploads/root-only.jpg\" />");
+            var brokenItem = new AssetOutputItem("page", "broken/index.html", AssetOutputCategory.Render, Operation: AssetOutputOperation.Render);
+            Assert.Throws<IOException>(() => output.ValidateOutputs([.. planned, brokenItem]));
         }
         finally
         {
@@ -668,6 +683,109 @@ public sealed class I18nSharedAssetsTests
         Assert.Contains("<picture>", zhHtml, StringComparison.Ordinal);
         Assert.Contains("/assets/uploads/shared-hero-640w.webp", zhHtml, StringComparison.Ordinal);
         Assert.Contains("src=\"/zh-CN/assets/uploads/zh-only.jpg\"", zhHtml, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("/", true, "assets/uploads/photo.jpg", false)]
+    [InlineData("/repo", false, "assets/uploads/photo.jpg", false)]
+    [InlineData("/repo", true, "assets/images/noneimg-news.jpg", false)]
+    [InlineData("/repo", true, "assets/images/noneimg-news.jpg", true)]
+    public void RenderedMedia_ValidatesTheDestinationNamedByTheUrl(string baseUrl, bool includeMedia, string destination, bool shared)
+    {
+        using var site = CreateSite();
+        WriteSite(site, enabled: true, clean: true, paths: shared ? "[assets/]" : "[assets/css/]", baseUrl: baseUrl, includeMedia: includeMedia);
+        site.Sandbox.Write($"dist/{destination}", "root copy");
+        var config = site.Config;
+        var scope = SharedAssetScope.TryCreate(config, ["en", "zh-CN"], site.Output, null);
+        Assert.NotNull(scope);
+        Assert.Equal(shared, scope.Contains(destination));
+        var rootBase = baseUrl.TrimEnd('/');
+        var childBase = rootBase + "/zh-CN";
+        var context = new BuildVariantContext(config, site.Root, new ConfigOverrides(), [], CanonicalContentGraph.Empty,
+            NullContentBodyStore.Instance, Path.Combine(site.Output, "zh-CN"), childBase, site.Root, site.Root, site.Root,
+            site.Cache, new Dictionary<string, IReadOnlyList<Bukit.Rendering.SeoAlternateModel>>(), baseUrl, "zh-CN", "en",
+            SiteBuilder.BuildTime, SharedAssets: scope);
+        var childFile = new AssetOutputItem("child", destination, AssetOutputCategory.Static);
+        var page = new AssetOutputItem("page", "index.html", AssetOutputCategory.Render, Operation: AssetOutputOperation.Render);
+        site.Sandbox.Write("dist/zh-CN/index.html", $"<img src=\"{childBase}/{destination}\">");
+        // A root copy cannot satisfy the child URL, even if the child file was planned.
+        Assert.Throws<IOException>(() => new ContentMediaOutput(context).ValidateOutputs([childFile, page]));
+        site.Sandbox.Write($"dist/zh-CN/{destination}", "child copy");
+        Assert.Throws<IOException>(() => new ContentMediaOutput(context).ValidateOutputs([page]));
+        File.Delete(site.Sandbox.PathFor($"dist/{destination}"));
+        new ContentMediaOutput(context).ValidateOutputs([childFile, page]);
+
+        site.Sandbox.Write("dist/zh-CN/index.html", $"<img srcset=\"{rootBase}/{destination}?v=1#photo 2x\">");
+        var error = Assert.Throws<IOException>(() => new ContentMediaOutput(context).ValidateOutputs([childFile, page]));
+        Assert.Contains(destination, error.Message, StringComparison.Ordinal);
+
+        File.Delete(site.Sandbox.PathFor($"dist/zh-CN/{destination}"));
+        site.Sandbox.Write($"dist/{destination}", "root copy");
+        var output = new ContentMediaOutput(context);
+        output.ValidateOutputs([page]);
+        Assert.Empty(output.SharedMediaDestinations);
+    }
+
+    [Fact]
+    public async Task IncrementalIncludeMediaSwitch_WhenMediaPrefixMovesFromExcludedToIncluded_RerendersAndCleansVariantCopy()
+    {
+        using var site = CreateSite();
+        site.Sandbox.Write("static/uploads/og.jpg", "shared-og-bytes");
+        site.Sandbox.Write("layouts/layouts/base.html", """
+            <!DOCTYPE html>
+            <html lang="{{ site.language }}"><head></head>
+            <body>{{ content }}</body></html>
+            """);
+        site.Sandbox.Write("content/en/story.md", """
+            ---
+            title: English Story
+            collection: page
+            language: en
+            image: /uploads/og.jpg
+            ---
+            English body.
+            """);
+        site.Sandbox.Write("content/zh/story.md", """
+            ---
+            title: Chinese Story
+            collection: page
+            language: zh-CN
+            image: /uploads/og.jpg
+            ---
+            Chinese body.
+            """);
+
+        WriteSite(site, enabled: true, clean: false, paths: "[assets/]", includeMedia: false);
+        var baseConfig = site.Config with
+        {
+            Content = site.Config.Content with
+            {
+                Media = new MediaConfig { UrlBase = "/uploads", DownloadToLocal = false }
+            }
+        };
+
+        await new SiteEngine(new RecordingLogger()).BuildAsync(baseConfig, site.Root, new ConfigOverrides { Clean = true, Incremental = true });
+        Assert.True(File.Exists(Path.Combine(site.Output, "uploads", "og.jpg")));
+        Assert.True(File.Exists(Path.Combine(site.Output, "zh-CN", "uploads", "og.jpg")));
+        var zhBefore = File.ReadAllText(Path.Combine(site.Output, "zh-CN", "story", "index.html"));
+        Assert.Contains("/zh-CN/uploads/og.jpg", zhBefore, StringComparison.Ordinal);
+
+        WriteSite(site, enabled: true, clean: false, paths: "[assets/, uploads/]", includeMedia: true);
+        var updatedConfig = site.Config with
+        {
+            Content = site.Config.Content with
+            {
+                Media = new MediaConfig { UrlBase = "/uploads", DownloadToLocal = false }
+            }
+        };
+
+        var result = await new SiteEngine(new RecordingLogger()).BuildAsync(updatedConfig, site.Root, new ConfigOverrides { Clean = false, Incremental = true });
+        Assert.All(result.Variants, variant => Assert.True(variant.RenderedCount > 0));
+        Assert.True(File.Exists(Path.Combine(site.Output, "uploads", "og.jpg")));
+        Assert.False(File.Exists(Path.Combine(site.Output, "zh-CN", "uploads", "og.jpg")));
+        var zhAfter = File.ReadAllText(Path.Combine(site.Output, "zh-CN", "story", "index.html"));
+        Assert.Contains("https://example.test/uploads/og.jpg", zhAfter, StringComparison.Ordinal);
+        Assert.DoesNotContain("/zh-CN/uploads/og.jpg", zhAfter, StringComparison.Ordinal);
     }
 
     private static SiteBuilder CreateSite()

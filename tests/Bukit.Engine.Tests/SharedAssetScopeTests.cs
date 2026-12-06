@@ -53,7 +53,31 @@ public sealed class SharedAssetScopeTests : IDisposable
         var scope = Create(Config(paths: ["b/", "a/", "b/"]));
 
         Assert.NotNull(scope);
-        Assert.Equal(["a/", "assets/uploads/", "b/"], scope.CanonicalPrefixes);
+        Assert.Equal(["/exclude/assets/uploads/", "/include/a/", "/include/b/"], scope.CanonicalPrefixes);
+    }
+
+    [Fact]
+    public void IncludeMediaToggle_ChangesCanonicalPrefixesWhenPrefixMovesBetweenExcludeAndInclude()
+    {
+        var excluded = Create(Config(paths: ["assets/"], mediaUrlBase: "/uploads", includeMedia: false));
+        var included = Create(Config(paths: ["assets/", "uploads/"], mediaUrlBase: "/uploads", includeMedia: true));
+
+        Assert.NotNull(excluded);
+        Assert.NotNull(included);
+        Assert.NotEqual(excluded.CanonicalPrefixes, included.CanonicalPrefixes);
+        Assert.Equal(["/exclude/uploads/", "/include/assets/"], excluded.CanonicalPrefixes);
+        Assert.Equal(["/include/assets/", "/include/uploads/"], included.CanonicalPrefixes);
+    }
+
+    [Fact]
+    public void LiteralExclamationPrefixChangesTheHashWhenAddedBesideAMediaExclusion()
+    {
+        var before = Create(Config(paths: ["assets/"], mediaUrlBase: "/uploads"))!;
+        var after = Create(Config(paths: ["assets/", "!uploads/"], mediaUrlBase: "/uploads"))!;
+
+        Assert.False(before.Contains("!uploads/photo.jpg"));
+        Assert.True(after.Contains("!uploads/photo.jpg"));
+        Assert.NotEqual(before.CanonicalPrefixes.ToArray(), after.CanonicalPrefixes.ToArray());
     }
 
     [Fact]
@@ -146,7 +170,8 @@ public sealed class SharedAssetScopeTests : IDisposable
         bool scssEnabled = false,
         string scssOutput = "assets",
         bool defaultLanguageInSubdir = false,
-        string baseUrl = "/")
+        string baseUrl = "/",
+        bool includeMedia = false)
         => new()
         {
             Site = new SiteConfig
@@ -156,7 +181,7 @@ public sealed class SharedAssetScopeTests : IDisposable
                 BaseUrl = baseUrl,
                 Languages = ["en", "zh-CN"],
                 DefaultLanguageInSubdir = defaultLanguageInSubdir,
-                SharedAssets = new SharedAssetsConfig { Enabled = enabled, Paths = paths }
+                SharedAssets = new SharedAssetsConfig { Enabled = enabled, Paths = paths, IncludeMedia = includeMedia }
             },
             Content = new ContentConfig { Media = new MediaConfig { UrlBase = mediaUrlBase } },
             Theme = new ThemeConfig

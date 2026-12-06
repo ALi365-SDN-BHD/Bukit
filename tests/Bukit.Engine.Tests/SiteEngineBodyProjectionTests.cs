@@ -501,6 +501,7 @@ public sealed partial class SiteEngineIntegrationTests
         Assert.Equal("News: Market Watch", overrideJson.RootElement.GetProperty("title").GetString());
         Assert.Equal("Curated market watch summary.", overrideJson.RootElement.GetProperty("summary").GetString());
         Assert.StartsWith("# News: Market Watch", overrideMd, StringComparison.Ordinal);
+        Assert.Contains("Curated market watch summary.", overrideMd, StringComparison.Ordinal);
 
         // Without front-matter title, the metadata row inherits its Markdown heading.
         var tradeHtml = File.ReadAllText(Path.Combine(site.Output, "categories", "trade", "index.html"));
@@ -509,7 +510,9 @@ public sealed partial class SiteEngineIntegrationTests
         Assert.Contains("<h1>Trade outlook</h1>", tradeHtml, StringComparison.Ordinal);
         Assert.Contains("<title>Trade SEO Only", tradeHtml, StringComparison.Ordinal);
         Assert.Equal("Trade outlook", seoOnlyJson.RootElement.GetProperty("title").GetString());
+        Assert.Equal("Trade summary.", seoOnlyJson.RootElement.GetProperty("summary").GetString());
         Assert.StartsWith("# Trade outlook", seoOnlyMd, StringComparison.Ordinal);
+        Assert.Contains("Trade summary.", seoOnlyMd, StringComparison.Ordinal);
     }
 
     private sealed class ProjectionFailureStore(CancellationTokenSource? cancel) : IContentBodyStore

@@ -207,7 +207,7 @@ public sealed class StaticFileServiceTests : IDisposable
             .Replace("defaultLanguageInSubdir: true", "defaultLanguageInSubdir: false", StringComparison.Ordinal)
             + """
                 rootOnlyStatic:
-                  - 404.html
+                  - ./404.html
                   - insights/legacy-redirect/
               """;
         File.WriteAllText(Path.Combine(site.Root, "site.yaml"), siteYaml);
@@ -226,20 +226,22 @@ public sealed class StaticFileServiceTests : IDisposable
     }
 
     [Fact]
-    public void RootOnlyStatic_RejectsTraversalAndAbsolutePaths()
+    public void RootOnlyStatic_RejectsTraversalAbsoluteBlankRootAndNonSequenceValues()
     {
         using var site = new Infrastructure.SiteBuilder("i18n-site");
-        var badTraversal = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
-            + "  rootOnlyStatic:\n    - ../secret.txt\n";
-        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), badTraversal);
-        Assert.Throws<Bukit.Shared.ConfigException>(() =>
-            Bukit.Config.ConfigValidator.Validate(Bukit.Config.ConfigLoader.Load(Path.Combine(site.Root, "site.yaml"))));
+        var baseYaml = File.ReadAllText(Path.Combine(site.Root, "site.yaml"));
+        foreach (var badEntry in new[] { "../secret.txt", "\" /404.html\"", "\"\"", "\"   \"", ".", "./", "C:404.html",
+                     "legacy/./gone.html", "./legacy/./gone.html", @"legacy\.\gone.html", "legacy/." })
+        {
+            File.WriteAllText(Path.Combine(site.Root, "site.yaml"), baseYaml + $"  rootOnlyStatic:\n    - {badEntry}\n");
+            Assert.Throws<Bukit.Shared.ConfigException>(() =>
+                Bukit.Config.ConfigValidator.Validate(Bukit.Config.ConfigLoader.Load(Path.Combine(site.Root, "site.yaml"))));
+        }
 
-        var badAbsolute = File.ReadAllText(Path.Combine(site.Root, "site.yaml"))
-            .Replace("../secret.txt", " /404.html", StringComparison.Ordinal);
-        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), badAbsolute);
-        Assert.Throws<Bukit.Shared.ConfigException>(() =>
-            Bukit.Config.ConfigValidator.Validate(Bukit.Config.ConfigLoader.Load(Path.Combine(site.Root, "site.yaml"))));
+        File.WriteAllText(Path.Combine(site.Root, "site.yaml"), baseYaml + "  rootOnlyStatic: 404.html\n");
+        var nonSeq = Assert.Throws<Bukit.Shared.ConfigException>(() =>
+            Bukit.Config.ConfigLoader.Load(Path.Combine(site.Root, "site.yaml")));
+        Assert.Contains("theme.rootOnlyStatic", nonSeq.Message, StringComparison.Ordinal);
 
         Assert.True(AssetOutputPlan.MatchesRootOnlyStatic(["./404.html"], "404.html"));
     }

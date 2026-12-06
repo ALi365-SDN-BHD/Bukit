@@ -292,10 +292,15 @@ public sealed class I18nWorktreeProtocolTests : IDisposable
                     Authors = new Dictionary<string, SeoAuthorProfileConfig> { ["aisha"] = new() { Name = "Aisha", Url = "https://example.test/aisha/" } },
                     Schema = new SeoSchemaConfig { ArticleType = "Article" }
                 },
-                Collections = new Dictionary<string, CollectionConfig> { ["news"] = new() { Permalink = "/news/{slug}/", ArticleType = "NewsArticle" } }
+                Collections = new Dictionary<string, CollectionConfig> { ["news"] = new() { Permalink = "/news/{slug}/", ArticleType = "NewsArticle" } },
+                SharedAssets = new SharedAssetsConfig { Enabled = true, IncludeMedia = true }
             },
             Content = new ContentConfig(),
-            Theme = new ThemeConfig { Images = new ImageOptimizationConfig { SizesAttribute = "100vw", FallbackVariants = ImageFallbackVariants.None } }
+            Theme = new ThemeConfig
+            {
+                Images = new ImageOptimizationConfig { SizesAttribute = "100vw", FallbackVariants = ImageFallbackVariants.None },
+                RootOnlyStatic = ["404.html", "legacy/"]
+            }
         };
 
         var json = JsonSerializer.Serialize(config, I18nWorktreeJsonContext.Default.AppConfig);
@@ -308,10 +313,19 @@ public sealed class I18nWorktreeProtocolTests : IDisposable
         Assert.Equal("https://example.test/aisha/", byline.Primary!.Url);
         Assert.Equal("Article", restored.Site.Seo.Schema.ArticleType);
         Assert.Equal("NewsArticle", restored.Site.Collections!["news"].ArticleType);
+        Assert.True(restored.Site.SharedAssets.IncludeMedia);
         Assert.Equal(("100vw", ImageFallbackVariants.None), (restored.Theme.Images!.SizesAttribute, restored.Theme.Images.FallbackVariants));
+        Assert.Equal(["404.html", "legacy/"], restored.Theme.RootOnlyStatic);
+        var baselineHash = I18nWorktreeProtocol.ComputeConfigHash(config, new ConfigOverrides());
         Assert.NotEqual(
-            I18nWorktreeProtocol.ComputeConfigHash(config, new ConfigOverrides()),
-            I18nWorktreeProtocol.ComputeConfigHash(config with { Theme = new ThemeConfig { Images = config.Theme.Images with { SizesAttribute = "50vw" } } }, new ConfigOverrides()));
+            baselineHash,
+            I18nWorktreeProtocol.ComputeConfigHash(config with { Theme = config.Theme with { Images = config.Theme.Images with { SizesAttribute = "50vw" } } }, new ConfigOverrides()));
+        Assert.NotEqual(
+            baselineHash,
+            I18nWorktreeProtocol.ComputeConfigHash(config with { Site = config.Site with { SharedAssets = config.Site.SharedAssets with { IncludeMedia = false } } }, new ConfigOverrides()));
+        Assert.NotEqual(
+            baselineHash,
+            I18nWorktreeProtocol.ComputeConfigHash(config with { Theme = config.Theme with { RootOnlyStatic = ["404.html"] } }, new ConfigOverrides()));
     }
 
     private static readonly SiteConfig PrefixedSite = new()

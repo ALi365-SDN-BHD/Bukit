@@ -86,21 +86,19 @@ internal static class PublishAuditBuilder
         PublishDocument? document,
         string? outputDir)
     {
-        var record = document?.ContentRecord;
         return (route.RepresentationKinds ?? Array.Empty<string>())
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(kind => BuildRepresentation(route, document, record, kind, outputDir))
+            .Select(kind => BuildRepresentation(route, document, kind, outputDir))
             .ToArray();
     }
 
     private static PublishRepresentationInventoryItem BuildRepresentation(
         SeoAuditRoute route,
         PublishDocument? document,
-        Engine.Abstractions.Content.ContentRecord? record,
         string kind,
         string? outputDir)
     {
-        var (url, path) = ResolveRepresentationLocation(route, document, record, kind);
+        var (url, path) = ResolveRepresentationLocation(route, document, kind);
         var generated = IsAggregateKind(kind)
             ? IsAggregateIncluded(route, document, kind)
             : outputDir is not null && !string.IsNullOrWhiteSpace(path)
@@ -112,7 +110,6 @@ internal static class PublishAuditBuilder
     private static (string Url, string Path) ResolveRepresentationLocation(
         SeoAuditRoute route,
         PublishDocument? document,
-        Engine.Abstractions.Content.ContentRecord? record,
         string kind)
     {
         var actual = document?.ProjectionOutputs.FirstOrDefault(x => x.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase));
@@ -120,7 +117,6 @@ internal static class PublishAuditBuilder
             return (IsAggregateKind(kind)
                 ? ContentProjectionPaths.GetPublicOutputUrl(actual.Path, document!.ProjectionBaseUrl)
                 : actual.Url, actual.Path);
-        var projectionRoute = new Engine.Abstractions.Routing.RouteInfo(route.Url, route.OutputPath, string.Empty);
         if (string.Equals(kind, "html", StringComparison.OrdinalIgnoreCase))
         {
             return (route.Url, route.OutputPath.Replace('\\', '/'));
@@ -131,14 +127,11 @@ internal static class PublishAuditBuilder
             return (route.Url, route.OutputPath.Replace('\\', '/'));
         }
 
-        if (record is not null && string.Equals(kind, "json", StringComparison.OrdinalIgnoreCase))
+        var isJson = string.Equals(kind, "json", StringComparison.OrdinalIgnoreCase);
+        if (document?.ContentRecord is not null && (isJson || string.Equals(kind, "markdown", StringComparison.OrdinalIgnoreCase)))
         {
-            return (ContentProjectionPaths.GetContentProjectionUrl(projectionRoute, ".json", document?.ProjectionBaseUrl ?? "/"), ContentProjectionPaths.GetContentProjectionRelativePath(projectionRoute, ".json"));
-        }
-
-        if (record is not null && string.Equals(kind, "markdown", StringComparison.OrdinalIgnoreCase))
-        {
-            return (ContentProjectionPaths.GetContentProjectionUrl(projectionRoute, ".md", document?.ProjectionBaseUrl ?? "/"), ContentProjectionPaths.GetContentProjectionRelativePath(projectionRoute, ".md"));
+            var path = document.ProjectionStem + (isJson ? ".json" : ".md");
+            return (ContentProjectionPaths.GetPublicOutputUrl(path, document.ProjectionBaseUrl), path);
         }
 
         if (string.Equals(kind, "jsonld", StringComparison.OrdinalIgnoreCase))

@@ -43,6 +43,9 @@ internal sealed record PublishDocument(
     ContentRecord? ContentRecord)
 {
     internal IReadOnlyList<PublishRepresentationOutput> ProjectionOutputs { get; init; } = [];
+    internal string? MergedProjectionStem { get; init; }
+    internal string ProjectionStem => MergedProjectionStem ?? ContentProjectionPaths.GetContentProjectionRelativePath(
+        new Engine.Abstractions.Routing.RouteInfo(RouteUrl, OutputPath, string.Empty));
     internal string ProjectionBaseUrl { get; init; } = "/";
 }
 
@@ -62,7 +65,8 @@ internal static class PublishDocumentBuilder
         IReadOnlyList<string> schemaTypes,
         string baseUrl,
         IReadOnlyList<PublishProjectionResult>? projectionResults,
-        string? languageFallback = null)
+        string? languageFallback = null,
+        string? mergedProjectionStem = null)
     {
         return new PublishDocument(
             entry.Route.Url,
@@ -102,6 +106,7 @@ internal static class PublishDocumentBuilder
             record)
         {
             ProjectionBaseUrl = baseUrl,
+            MergedProjectionStem = mergedProjectionStem,
             ProjectionOutputs = [.. (projectionResults ?? [])
                 .SelectMany(result => result.Representation.IsAggregate
                     ? result.Outputs.Take(1)

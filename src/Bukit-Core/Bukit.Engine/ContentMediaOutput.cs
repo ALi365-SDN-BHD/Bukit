@@ -18,10 +18,9 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
     private readonly ConcurrentDictionary<string, byte> _references = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _sharedReferences = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _sharedMediaReuseCache = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, byte> _fallbacks = new(StringComparer.Ordinal);
-    // Rendered pages that link to each placeholder, recorded while ValidateOutputs rereads them.
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _fallbackPages = new(StringComparer.Ordinal);
-    private string? _validatingPage;
+    // Each variant has one configured placeholder. A page can reference both its root and local copies.
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _placeholderPagesByOutputDir = new(StringComparer.Ordinal);
+    private sealed record RenderedPage(string Destination, HashSet<string> RootPaths);
     // Computed once per variant; RewriteUrl runs for every link in every rendered page.
     private readonly MediaConfig _effective = ContentProviderFactory.BuildEffectiveMediaConfig(context.Config.Content.Media, context.RootDir, context.MediaDownloadDir);
     private readonly string _mediaPrefix = ContentProviderFactory.BuildEffectiveMediaConfig(context.Config.Content.Media, context.RootDir, context.MediaDownloadDir).UrlBase.TrimEnd('/');
@@ -164,47 +163,35 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
     internal void ValidateOutputs(IEnumerable<AssetOutputItem> items)
     {
         var planned = items.Select(item => item.Destination).ToHashSet(OutputDestinationIdentityComparer.ForOutputRoot(context.OutputDir));
+        var rootPaths = SharedMediaDestinations.ToHashSet(StringComparer.Ordinal);
         // Include current rendered HTML (including incremental skips), not stale pages in the output tree.
         foreach (var item in items.Where(item => item.Operation == AssetOutputOperation.Render && item.Destination.EndsWith(".html", StringComparison.OrdinalIgnoreCase)))
         {
             var path = FileWriter.GetSafeFullPath(context.OutputDir, item.Destination);
             if (!File.Exists(path)) continue;
-            _validatingPage = item.Destination;
-            try
-            {
-                RewriteHtml(File.ReadAllText(path), collect: true);
-            }
-            finally
-            {
-                _validatingPage = null;
-            }
+            RewriteHtml(File.ReadAllText(path), collect: true, new RenderedPage(item.Destination, rootPaths));
         }
         foreach (var relative in _references.Keys.Select(path => _mediaPrefix.TrimStart('/') + "/" + path))
         {
             if (!planned.Contains(relative) || !File.Exists(FileWriter.GetSafeFullPath(context.OutputDir, relative)))
                 throw new IOException($"Referenced localized media output is missing: {relative}");
         }
-        if (context.SharedAssets is { IncludeMedia: true } sharedMediaScope)
+        if (context.SharedAssets is { } scope)
         {
-            foreach (var relative in _sharedReferences.Keys.Select(path => _mediaPrefix.TrimStart('/') + "/" + path))
+            foreach (var relative in rootPaths)
             {
-                if (!File.Exists(FileWriter.GetSafeFullPath(sharedMediaScope.OutputRoot, relative)))
-                    throw new IOException($"Referenced localized media output is missing: {relative}");
+                if (!File.Exists(FileWriter.GetSafeFullPath(scope.OutputRoot, relative)))
+                    throw new IOException(relative == _effective.DefaultImageUrl.TrimStart('/')
+                        ? MissingPlaceholderMessage(relative)
+                        : $"Referenced localized media output is missing: {relative}");
             }
         }
-        foreach (var relative in _fallbacks.Keys.Order(StringComparer.Ordinal))
+        var placeholder = _effective.DefaultImageUrl.TrimStart('/');
+        foreach (var (outputDir, pages) in _placeholderPagesByOutputDir)
         {
-            if (context.SharedAssets is { } sharedAssets &&
-                !string.Equals(_baseUrl, _rootBaseUrl, StringComparison.Ordinal) &&
-                sharedAssets.ContainsSitePath(relative))
-            {
-                if (!File.Exists(FileWriter.GetSafeFullPath(sharedAssets.OutputRoot, relative)))
-                    throw new IOException(MissingPlaceholderMessage(relative));
-                continue;
-            }
-
-            if (!planned.Contains(relative) || !File.Exists(FileWriter.GetSafeFullPath(context.OutputDir, relative)))
-                throw new IOException(MissingPlaceholderMessage(relative));
+            if ((outputDir == context.OutputDir && !planned.Contains(placeholder)) ||
+                !File.Exists(FileWriter.GetSafeFullPath(outputDir, placeholder)))
+                throw new IOException(MissingPlaceholderMessage(placeholder, pages.Keys));
         }
     }
 
@@ -212,11 +199,9 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
 
     // Keeps the "Referenced localized media output is missing: <path>" start, followed by a space,
     // so tools that read the path up to the first whitespace still find it.
-    private string MissingPlaceholderMessage(string relative)
+    private static string MissingPlaceholderMessage(string relative, IEnumerable<string>? referringPages = null)
     {
-        var pages = _fallbackPages.TryGetValue(relative, out var found)
-            ? found.Keys.Order(StringComparer.Ordinal).ToArray()
-            : [];
+        var pages = referringPages?.Order(StringComparer.Ordinal).ToArray() ?? [];
         var shown = string.Join(", ", pages.Take(MaxPagesInMessage));
         var more = pages.Length > MaxPagesInMessage ? $" and {pages.Length - MaxPagesInMessage} more" : string.Empty;
         var referencedBy = pages.Length == 0 ? string.Empty : $" Referenced by: {shown}{more}.";
@@ -227,7 +212,7 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
             "remote image instead.";
     }
 
-    private string RewriteHtml(string html, bool collect)
+    private string RewriteHtml(string html, bool collect, RenderedPage? page = null)
     {
         // Localized image links no longer have the remote href shape recognized by the source scanner.
         var references = HtmlMediaReferenceScanner.Find(html, includeAllAnchorHrefs: true);
@@ -237,8 +222,8 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
         {
             var value = WebUtility.HtmlDecode(reference.Value);
             var rewritten = reference.Kind == HtmlMediaReferenceKind.Srcset
-                ? SrcsetUrl().Replace(value, match => match.Value[..(match.Groups["url"].Index - match.Index)] + RewriteUrl(match.Groups["url"].Value, collect, requireFallback: true))
-                : RewriteUrl(value, collect, requireFallback: true);
+                ? SrcsetUrl().Replace(value, match => match.Value[..(match.Groups["url"].Index - match.Index)] + RewriteUrl(match.Groups["url"].Value, collect, requireFallback: true, page))
+                : RewriteUrl(value, collect, requireFallback: true, page);
             result.Append(html, last, reference.ValueStart - last);
             result.Append(WebUtility.HtmlEncode(rewritten));
             last = reference.ValueStart + reference.ValueLength;
@@ -247,7 +232,7 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
         return result.ToString();
     }
 
-    private string RewriteUrl(string value, bool collect, bool requireFallback = false)
+    private string RewriteUrl(string value, bool collect, bool requireFallback = false, RenderedPage? page = null)
     {
         var path = value;
         if (Uri.TryCreate(value, UriKind.Absolute, out var absolute) && absolute.Scheme is "http" or "https")
@@ -266,7 +251,12 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
             var relative = path[(prefix.Length + 1)..];
             FileWriter.GetSafeFullPath(context.MediaDownloadDir, relative);
             if (relative.Contains('\\')) throw new IOException("Localized media URL contains an invalid path separator.");
-            var reuseShared = CanReuseRootSharedMedia(relative);
+            if (page is not null && IsRootOutputUrl(prefix, _mediaPrefix))
+            {
+                page.RootPaths.Add(_mediaPrefix.TrimStart('/') + "/" + relative);
+                return value;
+            }
+            var reuseShared = page is null && CanReuseRootSharedMedia(relative);
             if (collect)
             {
                 if (reuseShared) _sharedReferences.TryAdd(relative, 0);
@@ -277,18 +267,29 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
         var fallback = _effective.DefaultImageUrl;
         if (path == fallback || path == _baseUrl + fallback || path == _rootBaseUrl + fallback)
         {
-            if (collect && requireFallback)
-            {
-                _fallbacks.TryAdd(fallback.TrimStart('/'), 0);
-                if (_validatingPage is { } page)
-                    _fallbackPages.GetOrAdd(fallback.TrimStart('/'), _ => new(StringComparer.Ordinal)).TryAdd(page, 0);
-            }
-            return (context.SharedAssets is { } sharedAssets && sharedAssets.ContainsSitePath(fallback)
+            var outputUrl = (context.SharedAssets is { } sharedAssets && sharedAssets.ContainsSitePath(fallback)
                 ? _rootBaseUrl
-                : _baseUrl) + fallback + suffix;
+                : _baseUrl) + fallback;
+            if (collect && requireFallback)
+                CollectPlaceholder(path, outputUrl, page);
+            return outputUrl + suffix;
         }
         return value;
     }
+
+    private void CollectPlaceholder(string path, string outputUrl, RenderedPage? page)
+    {
+        var referencedUrl = page is null ? outputUrl : path;
+        var outputDir = IsRootOutputUrl(referencedUrl, _effective.DefaultImageUrl) ? context.SharedAssets!.OutputRoot : context.OutputDir;
+        var pages = _placeholderPagesByOutputDir.GetOrAdd(outputDir, _ => new(StringComparer.Ordinal));
+        if (page is not null)
+            pages.TryAdd(page.Destination, 0);
+    }
+
+    private bool IsRootOutputUrl(string path, string sitePath)
+        => context.SharedAssets is not null &&
+           !string.Equals(_baseUrl, _rootBaseUrl, StringComparison.Ordinal) &&
+           string.Equals(path, _rootBaseUrl + sitePath, StringComparison.Ordinal);
 
     private bool CanReuseRootSharedMedia(string relative)
     {
@@ -313,9 +314,8 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
         var sourcePath = FileWriter.GetSafeFullPath(context.MediaDownloadDir, relative);
         var rootOutputPath = FileWriter.GetSafeFullPath(sharedAssets.OutputRoot, siteRelative);
         var result = File.Exists(rootOutputPath) &&
-            (File.Exists(sourcePath)
-                ? FilesEqual(sourcePath, rootOutputPath)
-                : _validatingPage is not null);
+            File.Exists(sourcePath) &&
+            FilesEqual(sourcePath, rootOutputPath);
         _sharedMediaReuseCache.TryAdd(relative, result);
         return result;
     }

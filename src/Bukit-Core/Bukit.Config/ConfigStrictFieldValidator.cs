@@ -608,6 +608,7 @@ internal static class ConfigStrictFieldValidator
     private static void ValidateTheme(YamlMappingNode theme)
     {
         RequireOnly(theme, ThemeKeys, "theme");
+        _ = Seq(theme, "rootOnlyStatic", "theme.rootOnlyStatic");
         if (Map(theme, "params") is { } parameters) ValidateObjectMap(parameters, "theme.params");
         if (Map(theme, "components") is { } components) ValidateComponents(components);
         if (Map(theme, "scss") is { } scss) RequireOnly(scss, Set("enabled", "entryPoint", "outputDir"), "theme.scss");

@@ -357,15 +357,16 @@ public sealed partial class SiteEngine
         {
             // The merged audit never runs, so log what the language variants handed back
             // (worktree staging output, and with it their report files, is deleted on failure).
-            LogVariantDiagnostics(variantResults, buildLogger);
+            LogVariantDiagnostics(config, variantResults, buildLogger);
             throw;
         }
     }
 
-    private static void LogVariantDiagnostics(IReadOnlyList<BuildVariantResult> variantResults, ILogger logger)
+    private static void LogVariantDiagnostics(AppConfig config, IReadOnlyList<BuildVariantResult> variantResults, ILogger logger)
     {
         SignedLinkDiagnostics.ReportMerged(variantResults, logger);
-        SeoAuditReportWriter.LogVariantIssues(ToVariantAuditIssues(variantResults), logger);
+        SeoAuditReportWriter.LogVariantIssues(ToVariantAuditIssues(variantResults), logger,
+            I18nOutputLayout.For(config.Site).RelativeOutputPrefix, config.Site.SitemapMode);
     }
 
     private static VariantAuditIssues[] ToVariantAuditIssues(IReadOnlyList<BuildVariantResult> variantResults)

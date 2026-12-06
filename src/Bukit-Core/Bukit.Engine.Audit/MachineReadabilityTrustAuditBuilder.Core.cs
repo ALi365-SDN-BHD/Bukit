@@ -20,7 +20,7 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         IReadOnlyList<PublishProjectionResult>? projectionResults = null,
         IReadOnlyDictionary<string, ContentDocument>? documentsByOutputPath = null,
         AuditOutputReadPaths? readPaths = null,
-        IReadOnlyDictionary<string, string>? routeLanguages = null,
+        IReadOnlyDictionary<string, (string Language, string ProjectionStem)>? routeSources = null,
         Func<IEnumerable<SeoAuditIssue>, IEnumerable<SeoAuditIssue>>? mergeIssues = null)
     {
         contentGraph ??= CanonicalContentGraph.Empty;
@@ -61,7 +61,13 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         {
             seoModels.TryGetValue(key, out var model);
             var record = ResolveRecordForEntry(recordsById, entry, config.Site.Language, config.Site.BaseUrl);
-            var variantLanguage = ResolveVariantLanguage(key, routeLanguages, config.Site.Language);
+            var variantLanguage = defaultLanguageFallback;
+            string? projectionStem = null;
+            if (routeSources is not null)
+            {
+                routeSources.TryGetValue(key, out var source);
+                (variantLanguage, projectionStem) = source;
+            }
 
             routeMapBuilder.Add(entry, model, record, variantLanguage);
             var outputPath = Path.Combine(outputDir, entry.Route.OutputPath);
@@ -82,7 +88,8 @@ internal static partial class MachineReadabilityTrustAuditBuilder
                 : SeoSchemaValidator.ExtractSchemaTypes(model.JsonLd, entry.Route.Url, jsonLdNotRendered ? [] : seoIssues, searchActionExpected);
             schemaTypes = SeoSchemaValidator.AddKeptHeadSchemaTypes(schemaTypes, html, entry.Route.Url, seoIssues, searchActionExpected);
 
-            var document = PublishDocumentBuilder.Build(entry, model, record, schemaTypes, config.Site.BaseUrl, projectionResults, variantLanguage ?? defaultLanguageFallback);
+            var document = PublishDocumentBuilder.Build(entry, model, record, schemaTypes, config.Site.BaseUrl, projectionResults,
+                variantLanguage ?? defaultLanguageFallback, projectionStem);
             HtmlDocumentTitleInspection? titleInspection = null;
             if (!outputExists)
             {
@@ -329,10 +336,30 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             Routes: sortedRoutes,
             Issues: sortedIssues,
             Summary: summary);
+        var mergedPublishIssues = mergeIssues is null
+            ? sortedPublishIssues
+            : MergePublishIssues(sortedPublishIssues, sortedIssues);
         return new MachineReadabilityTrustAuditResult(
             seoReport,
-            PublishAuditBuilder.Build(seoReport, publishDocuments, outputDir, sortedPublishIssues),
+            PublishAuditBuilder.Build(seoReport, publishDocuments, outputDir, mergedPublishIssues),
             routeMapBuilder.Build(seoReport.GeneratedAt));
+    }
+
+    private static List<PublishAuditIssue> MergePublishIssues(
+        IReadOnlyList<PublishAuditIssue> localPublishIssues,
+        IReadOnlyList<SeoAuditIssue> mergedSortedIssues)
+    {
+        var localSet = localPublishIssues
+            .Select(x => x.ToSeoIssue())
+            .ToHashSet();
+        return
+        [
+            .. mergedSortedIssues
+                .Where(x => localSet.Contains(x) ||
+                            x.Code.StartsWith("publish.", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(x.Code, "seo.article_image_uses_site_default", StringComparison.OrdinalIgnoreCase))
+                .Select(PublishAuditIssue.FromSeoIssue)
+        ];
     }
 
     private static HashSet<string> ResolveFeedWindowRoutes(
@@ -344,19 +371,6 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         => paths.Rss is not null || paths.Atom is not null || paths.JsonFeed is not null
             ? BuildFeedWindowRoutes(config, seoIndex, recordsById, documentsByOutputPath)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-    private static string? ResolveVariantLanguage(
-        string key,
-        IReadOnlyDictionary<string, string>? routeLanguages,
-        string? siteLanguage)
-    {
-        if (routeLanguages is not null)
-        {
-            return routeLanguages.TryGetValue(key, out var resolved) ? resolved : null;
-        }
-
-        return string.IsNullOrWhiteSpace(siteLanguage) ? null : siteLanguage.Trim();
-    }
 
     private static void AnalyzeRouteSitemapAndCurationIssues(
         SeoIndexEntry entry,

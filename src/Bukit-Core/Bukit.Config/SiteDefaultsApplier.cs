@@ -236,6 +236,36 @@ internal static partial class SiteDefaultsApplier
         };
     }
 
+    internal static IReadOnlyList<string> ReadRootOnlyStatic(YamlMappingNode? themeNode)
+    {
+        if (themeNode is null)
+        {
+            return [];
+        }
+
+        var seq = ConfigYamlHelpers.GetOptionalSequence(themeNode, "rootOnlyStatic", "theme");
+        if (seq is null)
+        {
+            return [];
+        }
+
+        var entries = new List<string>(seq.Children.Count);
+        for (var i = 0; i < seq.Children.Count; i++)
+        {
+            if (seq.Children[i] is not YamlScalarNode scalar)
+            {
+                throw ConfigYamlHelpers.NodeKindMismatch(
+                    $"theme.rootOnlyStatic[{i}]",
+                    "scalar",
+                    seq.Children[i]);
+            }
+
+            entries.Add((scalar.Value ?? string.Empty).Trim());
+        }
+
+        return entries;
+    }
+
     internal static FeedConfig ReadFeedConfig(YamlMappingNode siteNode)
     {
         var feedNode = ConfigYamlHelpers.GetOptionalMapping(siteNode, "feed");

@@ -64,8 +64,9 @@ internal sealed class SharedAssetScope
         var excludes = config.Site.SharedAssets.IncludeMedia
             ? []
             : ReadExcludes(config, comparer);
-        var canonical = includes
-            .Concat(excludes)
+        // A leading slash keeps typed hash entries distinct from legacy relative paths.
+        var canonical = includes.Select(prefix => "/include/" + prefix)
+            .Concat(excludes.Select(prefix => "/exclude/" + prefix))
             .Distinct(comparer)
             .OrderBy(prefix => prefix, StringComparer.Ordinal)
             .ToArray();

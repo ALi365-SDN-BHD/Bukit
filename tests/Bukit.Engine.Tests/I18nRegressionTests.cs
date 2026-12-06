@@ -377,7 +377,7 @@ public sealed class I18nRegressionTests : IDisposable
         ]);
         var zh = en with { Language = "zh-CN", BaseUrl = "/zh-CN" };
 
-        var issues = SeoAuditReportWriter.WithVariantIssues(merged, [en, zh]);
+        var issues = SeoAuditReportWriter.WithVariantIssues(merged, [en, zh], language => language, "split");
 
         Assert.Single(issues, issue => issue.Code == "seo.output_file_missing" && issue.Route == "/en/a/");
         Assert.Contains(issues, issue => issue.Route == "/en/a/" && issue.Message == "Schema is missing image.");
@@ -430,9 +430,113 @@ public sealed class I18nRegressionTests : IDisposable
             Assert.Equal(issues.Count(issue => issue.GetProperty("severity").GetString() == severity),
                 summary.GetProperty(severity + "Count").GetInt32());
         Assert.Equal(logger.Lines.Count, logger.Lines.Distinct(StringComparer.Ordinal).Count());
+        using var publish = JsonDocument.Parse(File.ReadAllText(Path.Combine(_root, ".bukit", "publish-audit-report.json")));
+        foreach (var report in new[] { json, publish })
+        {
+            var missing = report.RootElement.GetProperty("issues").EnumerateArray()
+                .Where(issue => issue.GetProperty("code").GetString() == "publish.representation_file_missing")
+                .ToArray();
+            Assert.Equal(4, missing.Length);
+            foreach (var language in new[] { "en", "zh" })
+            {
+                var messages = missing.Where(issue => issue.GetProperty("route").GetString() == $"/docs/{language}/a/")
+                    .Select(issue => issue.GetProperty("message").GetString()).ToArray();
+                Assert.Contains(messages, message => message!.EndsWith($"{language}/content/a/index.html.json.", StringComparison.Ordinal));
+                Assert.Contains(messages, message => message!.EndsWith($"{language}/content/a/index.html.md.", StringComparison.Ordinal));
+            }
+        }
         foreach (var language in new[] { "en", "zh" })
             Assert.Single(logger.Lines, line =>
                 line.Contains($"code=seo.sitemap_missing_url route=/docs/{language}/a/ ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MergedPublishAuditReport_IncludesVariantOnlyPublishIssuesAndPreservesArticleDefaultImageWarning()
+    {
+        var config = Config() with
+        {
+            Site = Config().Site with
+            {
+                Seo = new SeoConfig { DefaultImage = "/assets/default.jpg" }
+            }
+        };
+        var en = Variant("en", Document("a", "en"));
+        var zh = Variant("zh", Document("a", "zh"));
+        foreach (var variant in new[] { en, zh })
+        {
+            Directory.CreateDirectory(variant.OutputDir);
+        }
+
+        var variantIssues = new[]
+        {
+            new VariantAuditIssues("en", en.BaseUrl,
+            [
+                new SeoAuditIssue("warning", "seo.article_image_uses_site_default", "/a/", "Article SEO image falls back to the configured site default image; the image is generic and requires editorial review.")
+            ]),
+            new VariantAuditIssues("zh", zh.BaseUrl,
+            [
+                new SeoAuditIssue("error", "publish.manifest_mismatch", "/a/", "Variant agent manifest mismatch.")
+            ])
+        };
+
+        SeoAuditReportWriter.WriteMerged(
+            config,
+            _root,
+            [en.ToPublishedVariant(), zh.ToPublishedVariant()],
+            new AuditLogger(),
+            LanguagePrefixes,
+            variantIssues: variantIssues);
+
+        using var publishJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(_root, ".bukit", "publish-audit-report.json")));
+        var publishIssues = publishJson.RootElement.GetProperty("issues").EnumerateArray().ToArray();
+        Assert.Contains(publishIssues, issue =>
+            issue.GetProperty("code").GetString() == "publish.manifest_mismatch" &&
+            issue.GetProperty("route").GetString() == "/docs/zh/a/");
+        Assert.Contains(publishIssues, issue =>
+            issue.GetProperty("code").GetString() == "seo.article_image_uses_site_default" &&
+            issue.GetProperty("route").GetString() == "/docs/en/a/");
+        Assert.Equal(
+            publishIssues.Count(issue => issue.GetProperty("code").GetString()!.StartsWith("publish.", StringComparison.OrdinalIgnoreCase)),
+            publishJson.RootElement.GetProperty("summary").GetProperty("publishIssueCount").GetInt32());
+    }
+
+    [Fact]
+    public void WithVariantIssues_DedupesSharedRootNullRouteIssuesWhilePreservingDistinctLanguageSitemaps()
+    {
+        var rootRobots = new SeoAuditIssue("warning", "seo.robots_txt_sitemap_missing", null, "robots.txt does not declare a Sitemap URL.");
+        var invalidXml = new SeoAuditIssue("error", "seo.sitemap_xml_invalid", null, "sitemap.xml is not valid XML: Unexpected end of file.");
+
+        // Root layout in split mode: en owns root robots.txt and root sitemap.xml, zh-CN owns /zh-CN/sitemap.xml.
+        var splitEn = new VariantAuditIssues("en", "/", [rootRobots, invalidXml]);
+        var splitZh = new VariantAuditIssues("zh-CN", "/zh-CN", [invalidXml]);
+        var splitMerged = SeoAuditReportWriter.WithVariantIssues([rootRobots, invalidXml], [splitEn, splitZh], RootLayout("en", "zh-CN").RelativeOutputPrefix, "split");
+
+        Assert.Single(splitMerged, issue => issue.Code == "seo.robots_txt_sitemap_missing");
+        var splitSitemaps = splitMerged.Where(issue => issue.Code == "seo.sitemap_xml_invalid").ToArray();
+        Assert.Equal(2, splitSitemaps.Length);
+        Assert.Contains(splitSitemaps, issue => issue.Route is null);
+        Assert.Contains(splitSitemaps, issue => issue.Route == "/zh-CN/sitemap.xml");
+
+        // Root layout in index mode: root sitemap.xml (index), en/sitemap.xml, and zh-CN/sitemap.xml are 3 distinct files.
+        var indexEn = new VariantAuditIssues("en", "/", [invalidXml]);
+        var indexZh = new VariantAuditIssues("zh-CN", "/zh-CN", [invalidXml]);
+        var indexMerged = SeoAuditReportWriter.WithVariantIssues([invalidXml], [indexEn, indexZh], RootLayout("en", "zh-CN").RelativeOutputPrefix, "index");
+
+        var indexSitemaps = indexMerged.Where(issue => issue.Code == "seo.sitemap_xml_invalid").ToArray();
+        Assert.Equal(3, indexSitemaps.Length);
+        Assert.Contains(indexSitemaps, issue => issue.Route is null);
+        Assert.Contains(indexSitemaps, issue => issue.Route == "/en/sitemap.xml");
+        Assert.Contains(indexSitemaps, issue => issue.Route == "/zh-CN/sitemap.xml");
+    }
+
+    [Fact]
+    public void FailedRootMerge_LogsTheVariantSitemapUnderItsLanguageDirectory()
+    {
+        var logger = new AuditLogger();
+        var issue = new SeoAuditIssue("error", "seo.sitemap_xml_invalid", null, "Invalid XML.");
+        SeoAuditReportWriter.LogVariantIssues([new VariantAuditIssues("en", "/docs", [issue])],
+            logger, RootLayout("en", "zh-CN").RelativeOutputPrefix, "index");
+        Assert.Contains("route=/docs/en/sitemap.xml ", Assert.Single(logger.Lines), StringComparison.Ordinal);
     }
 
     private sealed class AuditLogger : ILogger

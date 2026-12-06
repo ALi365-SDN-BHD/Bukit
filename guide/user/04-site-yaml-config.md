@@ -777,6 +777,7 @@ always starts with one clean build and rebuilds incrementally after that.
 | `theme.assets` | `assets` | Asset directory. |
 | `theme.static` | `static` | Static directory. |
 | `theme.staticTemplate` | none | Template for static HTML entries. |
+| `theme.rootOnlyStatic` | `[]` | Relative static file paths or directory prefixes kept only at the output root in multilingual root-layout builds (for example `./404.html` or `redirects/`). A leading `./` is allowed. Blank entries, absolute or drive paths, `..`, paths resolving to the root, and later `.` segments such as `legacy/./gone.html` fail validation. |
 | `theme.params` | none | Free-form values exposed to templates. |
 | `theme.shortcodes` | none | Shortcode name-to-template map. |
 | `theme.components.<name>.template` | required in each component | Component template path. |

@@ -365,10 +365,11 @@ internal sealed class MarkdownContentDocumentProjection : IPublishProjection
         // Only the public original source: "- Source:" is reserved, and the audit rejects it as leaked provenance.
         AppendHeaderLine(sb, "Original Source", record.Provenance.OriginalSource);
 
-        if (!string.IsNullOrWhiteSpace(record.Presentation.Summary))
+        var summary = context.SummaryOverride ?? record.Presentation.Summary;
+        if (!string.IsNullOrWhiteSpace(summary))
         {
             sb.AppendLine();
-            sb.AppendLine(record.Presentation.Summary);
+            sb.AppendLine(summary);
         }
 
         var publicEntities = PublicContentProjectionPolicy.SanitizeEntities(record);

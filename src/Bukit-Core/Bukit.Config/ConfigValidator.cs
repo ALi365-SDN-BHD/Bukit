@@ -257,12 +257,21 @@ public static class ConfigValidator
             }
 
             var trimmed = entry.Trim();
-            if (Path.IsPathRooted(trimmed) || trimmed.StartsWith('/') || trimmed.StartsWith('\\'))
+            if (SharedAssetsPath.IsAbsolute(trimmed) || Path.IsPathRooted(trimmed))
             {
                 throw new ConfigException($"theme.rootOnlyStatic[{i}] must be a relative path: '{entry}'.", DiagnosticCode.ConfigInvalidValue);
             }
 
             ProviderValidators.RejectPathTraversal($"theme.rootOnlyStatic[{i}]", trimmed);
+            if (SharedAssetsPath.IsRoot(SharedAssetsPath.Normalize(trimmed)))
+            {
+                throw new ConfigException($"theme.rootOnlyStatic[{i}] must not normalize to the output root: '{entry}'.", DiagnosticCode.ConfigInvalidValue);
+            }
+            var segments = trimmed.Replace('\\', '/').Split('/').SkipWhile(segment => segment == ".");
+            if (segments.Contains("."))
+            {
+                throw new ConfigException($"theme.rootOnlyStatic[{i}] may only use '.' segments at the start: '{entry}'.", DiagnosticCode.ConfigInvalidValue);
+            }
         }
     }
 
