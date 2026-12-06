@@ -12,6 +12,19 @@ Bukit 所有重要变更都将记录在此文件中。
 
 - **仅根目录静态文件、共享正文媒体与工作区脏路径诊断。** 新增 `theme.rootOnlyStatic`（相对文件路径或目录前缀），多语言根布局构建中可将 `404.html`、单语言跳转页等静态文件仅保留在输出根目录而不复制到其他语言子目录。新增 `site.sharedAssets.includeMedia`（默认 `false`），开启后非根语言变体会复用根输出目录中逐字节相同的媒体文件并改写为根路径，同路径不同内容或变体独有媒体仍保留在各自语言目录。`i18n-worktree-dirty` 报错现在会附带最多 5 条具体脏路径以便排障。
 
+### 重打标签版本包含的修复（`9212fa44`）
+
+1. **合并发布审计。** 根 `publish-audit-report.json` 收录仅在子语言中发现的发布问题，保留其语言路由，发布问题计数与明细一致。文章使用站点默认图的告警也会保留。`bukit publish diff` 现在能检出新增的子语言发布问题。
+2. **共享媒体的增量渲染。** 渲染指纹区分包含和排除的媒体前缀。切换 `site.sharedAssets.includeMedia` 或将前缀从一组移到另一组时，受影响的页面会重新渲染，更新引用 URL，并清理过期的语言副本。
+3. **最终 HTML 的媒体路径。** 构建按最终 HTML 中本地化媒体和占位图 URL 的实际目标校验，涵盖 `srcset`、未加引号的属性、带首尾空白的值，以及以 `//` 开头的同源 URL。设置 `baseUrl: /repo` 时，`/repo/assets/uploads/a.jpg` 必须存在于根输出目录，`/repo/zh-CN/assets/uploads/a.jpg` 必须存在于中文输出目录。遗漏部署前缀，或仅在另一目录有同名文件，都会报错。设置 `defaultLanguageInSubdir: true` 时，根路径引用也不能由语言子目录中的文件满足。外部来源 URL 沿用原有处理方式。
+
+   使用 `clean: false` 增量构建时，子语言页面校验期间，上轮生成的根文件可能仍在磁盘上。构建会在清理前同时核对根语言本轮的输出清单和磁盘文件，开启共享时也会核对。过期图片或占位图会使构建失败。关闭共享时，由 `theme.rootOnlyStatic` 正确保留在根目录的图片可以通过。缺失的占位图即使位于 `content.media.urlBase` 下，报错也会指出引用页面。
+4. **共享文件的审计计数。** 合并报告和告警日志对同一根 `robots.txt` 或 `sitemap.xml` 上的同一问题只计一次。`split` 和 `index` 模式下，不同语言 sitemap 即使报错文本相同，也各自保留记录。
+5. **分类页摘要。** `routeMetadata` 覆盖分类页摘要时，该页的 `.html.json` 和 `.html.md` 投影均使用覆盖后的摘要。
+6. **仅根目录静态路径的校验。** `theme.rootOnlyStatic` 必须是列表。空白项、绝对路径或带盘符的路径、`..`、归一化后指向根目录的路径及中间的 `.` 段都会报错。带前导点的 `./404.html` 和 `redirects/` 等目录前缀仍然有效。
+7. **Worktree 配置。** 回归测试验证 `site.sharedAssets.includeMedia` 与 `theme.rootOnlyStatic` 传给语言构建子进程后仍保留原值，且单独修改任一设置都会改变配置哈希。
+8. **配置与审计文档。** 配置手册补充了 `theme.rootOnlyStatic`、默认值 `[]` 及路径规则。中、英、马来语变更记录均说明了合并后的 SEO 和发布报告，以及使用 `BUKIT_FULL_WARNINGS=1` 逐条记录告警的方法。
+
 ## [2.2.9] - 2026-11-26
 
 - **配置与快照的后续修正。** `site.queries` 的名称和 `site.related.collections` 的键如果只有大小写不同，现在会使配置失败，不再互相覆盖或直接崩溃。`1.0` 这样的整数小数在 `routeWhen`、链接键和 `{fields.<name>}` 中都按 `1` 处理，`1.5` 不再变成永久链接的一段。派生值在渲染过程中限制为 64 KiB。CloudBase 内容快照现在记录来源的 `mode`，`allowed` 列表不区分顺序，因此此前录制的 CloudBase 快照需要重新录制；`config check --content-offline` 会报告已改动的 CloudBase 来源（`BKT-0B13`），快照中被改动的文件标识不会发布，录制时被丢弃的结构化列离线时同样不出现，并照样报告 `cloudbase.structured_field_invalid`，公开的 `*.storage.tcloudbase.com` 图片离线时保持原样。离线快照的提示、`doctor` 和 `config check` 的输出以及 `BKT-0B10`、`BKT-0B15`、`BKT-0B16` 的标题改为"内容快照"（content snapshot）。CloudBase 筛选值的错误会指明来源（`content.sources[i].cloudbase.filter.value`）。
