@@ -593,12 +593,12 @@ public sealed class TaxonomyPluginDerivePagesTests
 
         var first = Assert.Single(derived, page => page.Route.Url == "/insights/category/市场观察/");
         Assert.Equal("商务资讯：市场观察", first.Document.Title);
-        Assert.Equal("浏览“市场观察”下的内容，共 3 项。", ContentFieldReader.GetText(first.Document.CustomFields, "summary"));
+        Assert.Equal("浏览商务资讯“市场观察”下的内容，共 3 项。", ContentFieldReader.GetText(first.Document.CustomFields, "summary"));
 
         var second = Assert.Single(derived, page => page.Route.Url == "/insights/category/市场观察/page/2/");
         Assert.Equal("商务资讯：市场观察 - 第 2 页", second.Document.Title);
         Assert.Equal(
-            "浏览“市场观察”下的内容，第 2 页，显示第 3 项，共 3 项。",
+            "浏览商务资讯“市场观察”下的内容，第 2 页，显示第 3 项，共 3 项。",
             ContentFieldReader.GetText(second.Document.CustomFields, "summary"));
     }
 
@@ -654,6 +654,38 @@ public sealed class TaxonomyPluginDerivePagesTests
 
         var term = Assert.Single(derived, page => page.Route.Url == "/tags/alphatag/");
         Assert.Equal("标签：AlphaTag", term.Document.Title);
+    }
+
+    [Fact]
+    public void DerivePages_ZhCn_SameTermInTwoKindsUsesEachKindsLocalizedLabel()
+    {
+        var taxonomy = new TaxonomyConfig
+        {
+            OutputMode = "pages",
+            Kinds =
+            [
+                new TaxonomyKindConfig { Key = "tags", Kind = "tags", SingularTitlePrefix = "标签" },
+                new TaxonomyKindConfig
+                {
+                    Key = "categories",
+                    Kind = "regions",
+                    SingularTitlePrefix = "Region",
+                    I18n = new Dictionary<string, TaxonomyKindLabelsConfig>
+                    {
+                        ["zh-CN"] = new() { SingularTitlePrefix = "地区" }
+                    }
+                }
+            ]
+        };
+        var post = CreateItem("post", "Post", DateTimeOffset.UnixEpoch, tags: ["东盟"], categories: ["东盟"]);
+        var (context, config) = CreateContext([post], taxonomyConfig: taxonomy, language: "zh-CN");
+
+        var derived = new TaxonomyPlugin(config).DerivePages(context);
+
+        var tag = Assert.Single(derived, page => page.Route.Url == "/tags/东盟/");
+        var region = Assert.Single(derived, page => page.Route.Url == "/regions/东盟/");
+        Assert.Equal("浏览标签“东盟”下的内容，共 1 项。", ContentFieldReader.GetText(tag.Document.CustomFields, "summary"));
+        Assert.Equal("浏览地区“东盟”下的内容，共 1 项。", ContentFieldReader.GetText(region.Document.CustomFields, "summary"));
     }
 
     [Fact]
@@ -740,7 +772,7 @@ public sealed class TaxonomyPluginDerivePagesTests
 
         var term = Assert.Single(derived, page => page.Route.Url == "/topic/empty/");
         Assert.Equal("topic：空主题", term.Document.Title);
-        Assert.Equal("浏览“空主题”下的内容。", ContentFieldReader.GetText(term.Document.CustomFields, "summary"));
+        Assert.Equal("浏览topic“空主题”下的内容。", ContentFieldReader.GetText(term.Document.CustomFields, "summary"));
     }
 
     [Fact]

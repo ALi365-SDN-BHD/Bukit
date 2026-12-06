@@ -119,8 +119,10 @@ Home, collection list, taxonomy, and pagination pages use `page.summary` when av
 Taxonomy titles and summaries are derived in the active site language (`{{ site.language }}`, taken from `site.languages`).
 Languages beginning with `zh` use Chinese punctuation, count/range wording, and
 `第 N 页`; other languages currently fall back to English and use `- Page N`.
+Chinese default term summaries include the kind’s localized singular title prefix,
+so a region and a tag with the same term name can be distinguished.
 For example, a Chinese category term can produce `商务资讯：市场观察` and
-`浏览“市场观察”下的内容，共 3 项。`. A term `description` is preserved on page
+`浏览商务资讯“市场观察”下的内容，共 3 项。`. A term `description` is preserved on page
 1 and receives the localized page/range suffix on later pages.
 
 Taxonomy metadata resolves in this order: route metadata SEO fields, route

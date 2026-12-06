@@ -52,6 +52,7 @@ internal static class TaxonomyMetadataFormatter
 
     internal static string FormatTermSummary(
         string kind,
+        string singularTitlePrefix,
         TaxonomyTerm term,
         int page,
         int pageSize,
@@ -69,18 +70,19 @@ internal static class TaxonomyMetadataFormatter
 
         if (PaginationMetadataFormatter.IsChinese(language))
         {
+            var summary = $"浏览{singularTitlePrefix.Trim()}“{term.DisplayName}”下的内容";
             if (page > 1)
             {
                 var generated = PaginationMetadataFormatter.FormatExplicitDescription(
-                    $"浏览“{term.DisplayName}”下的内容，",
+                    $"{summary}，",
                     pagination,
                     language);
                 return generated.Replace("， 第", "，第", StringComparison.Ordinal);
             }
 
             return term.Pages.Count > 0
-                ? $"浏览“{term.DisplayName}”下的内容，共 {term.Pages.Count} 项。"
-                : $"浏览“{term.DisplayName}”下的内容。";
+                ? $"{summary}，共 {term.Pages.Count} 项。"
+                : $"{summary}。";
         }
 
         var relation = string.Equals(kind, "tags", StringComparison.OrdinalIgnoreCase)

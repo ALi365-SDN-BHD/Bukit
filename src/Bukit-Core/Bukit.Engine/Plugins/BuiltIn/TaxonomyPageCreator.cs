@@ -264,7 +264,7 @@ internal static class TaxonomyPageCreator
         {
             ["type"] = "derived",
             ["collection"] = "page",
-            ["summary"] = TaxonomyMetadataFormatter.FormatTermSummary(kind, term, page, pageSize, totalPages, language)
+            ["summary"] = TaxonomyMetadataFormatter.FormatTermSummary(kind, singularTitlePrefix, term, page, pageSize, totalPages, language)
         };
 
         var itemsValue = new List<object>(items.Count);

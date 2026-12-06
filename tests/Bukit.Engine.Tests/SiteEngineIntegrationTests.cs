@@ -2683,7 +2683,7 @@ public sealed partial class SiteEngineIntegrationTests
             Assert.Contains("items=Market 1", page2, StringComparison.Ordinal);
             Assert.Contains("[Market 1|/covers/market-1.jpg|Summary 1|2024-06-01]", page2, StringComparison.Ordinal);
             Assert.Contains("rel=\"canonical\" href=\"https://example.com/insights/category/市场观察/page/2/\"", page2, StringComparison.Ordinal);
-            const string expectedDescription = "浏览“市场观察”下的内容，第 2 页，显示第 2 项，共 2 项。";
+            const string expectedDescription = "浏览Category“市场观察”下的内容，第 2 页，显示第 2 项，共 2 项。";
             Assert.Contains("<title>Category：市场观察 - 第 2 页</title>", page2, StringComparison.Ordinal);
             Assert.Contains($"<meta name=\"description\" content=\"{expectedDescription}\"", page2, StringComparison.Ordinal);
             Assert.DoesNotContain("Browse", page2, StringComparison.Ordinal);
