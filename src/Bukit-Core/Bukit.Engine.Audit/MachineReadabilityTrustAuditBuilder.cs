@@ -24,7 +24,7 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         IReadOnlyDictionary<string, ContentDocument>? documentsByOutputPath = null,
         AuditOutputReadPaths? readPaths = null,
         IReadOnlyDictionary<string, string>? routeLanguages = null,
-        IReadOnlyList<VariantAuditIssues>? variantIssues = null)
+        Func<IEnumerable<SeoAuditIssue>, IEnumerable<SeoAuditIssue>>? mergeIssues = null)
     {
         return BuildPublishAuditCore(
             config,
@@ -37,6 +37,6 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             documentsByOutputPath,
             readPaths,
             routeLanguages,
-            variantIssues);
+            mergeIssues);
     }
 }

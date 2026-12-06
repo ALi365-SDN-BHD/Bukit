@@ -21,7 +21,7 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         IReadOnlyDictionary<string, ContentDocument>? documentsByOutputPath = null,
         AuditOutputReadPaths? readPaths = null,
         IReadOnlyDictionary<string, string>? routeLanguages = null,
-        IReadOnlyList<VariantAuditIssues>? variantIssues = null)
+        Func<IEnumerable<SeoAuditIssue>, IEnumerable<SeoAuditIssue>>? mergeIssues = null)
     {
         contentGraph ??= CanonicalContentGraph.Empty;
         var inclusion = new PublishOutputInclusion(seoIndex.Values, projectionResults);
@@ -269,9 +269,9 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             .ToList();
 
         IEnumerable<SeoAuditIssue> allIssues = seoIssues.Concat(sortedPublishIssues.Select(x => x.ToSeoIssue()));
-        if (variantIssues is not null)
+        if (mergeIssues is not null)
         {
-            allIssues = SeoAuditReportWriter.WithVariantIssues(allIssues, variantIssues);
+            allIssues = mergeIssues(allIssues);
         }
 
         var sortedIssues = allIssues

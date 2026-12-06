@@ -101,7 +101,7 @@ internal static partial class SeoAuditReportWriter
             : config with { Site = config.Site with { Language = rootLanguage } };
         var auditResult = MachineReadabilityTrustAuditBuilder.Build(auditConfig, outputDir, seoIndex, seoModels,
             new CanonicalContentGraph(records, entities), requireHreflangTargets: true, actualProjections, documentsByOutputPath,
-            routeLanguages: routeLanguages, variantIssues: variantIssues ?? []);
+            routeLanguages: routeLanguages, mergeIssues: issues => WithVariantIssues(issues, variantIssues ?? []));
         WriteReport(outputDir, auditResult, logger);
         return auditResult.SeoReport;
     }
