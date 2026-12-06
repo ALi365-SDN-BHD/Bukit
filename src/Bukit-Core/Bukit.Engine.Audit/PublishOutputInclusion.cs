@@ -1,6 +1,8 @@
+using Bukit.Engine.Abstractions.Content;
 using Bukit.Engine.Abstractions.Plugins;
 using Bukit.Engine.Feeds;
 using Bukit.Engine.Primitives;
+using Bukit.Rendering;
 
 namespace Bukit.Engine.Audit;
 
@@ -12,6 +14,7 @@ namespace Bukit.Engine.Audit;
 internal sealed class PublishOutputInclusion
 {
     private readonly Dictionary<string, Dictionary<string, PublishRepresentationOutput>> _projections;
+    private readonly IReadOnlyList<PublishProjectionResult> _results;
     private readonly SeoIndexEntry[] _entries;
     private readonly Dictionary<string, HashSet<string>> _hitsByOutput = new(ReferenceEqualityComparer.Instance);
     private OrdinalIgnoreCaseMultiMatcher.CompiledPatterns? _routeNeedles;
@@ -23,7 +26,8 @@ internal sealed class PublishOutputInclusion
     {
         ArgumentNullException.ThrowIfNull(entries);
         _entries = [.. entries];
-        _projections = BuildProjections(projectionResults);
+        _results = projectionResults ?? [];
+        _projections = BuildProjections(_results);
     }
 
     internal static string SitemapLocNeedle(string canonical) => $"<loc>{SitemapUri.Encode(canonical)}</loc>";
@@ -55,20 +59,42 @@ internal sealed class PublishOutputInclusion
     internal bool TryGetProjected(string kind, SeoIndexEntry entry, out bool included)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        included = false;
-        if (!_projections.TryGetValue(kind, out var byUrl))
-        {
-            return false;
-        }
+        var output = FindProjected(kind, entry);
+        included = output?.Exists ?? false;
+        return output is not null;
+    }
 
-        if (byUrl.TryGetValue(entry.Route.Url, out var output) ||
-            byUrl.TryGetValue(entry.Canonical, out output))
-        {
-            included = output.Exists;
-            return true;
-        }
+    internal PublishDocument BuildDocument(SeoIndexEntry entry, SeoModel? model, ContentRecord? record,
+        IReadOnlyList<string> schemaTypes, string baseUrl, string? languageFallback, bool merged, string? projectionStem)
+        => PublishDocumentBuilder.Build(entry, model, record, schemaTypes, baseUrl, DocumentOutputs(entry, merged), languageFallback, projectionStem);
 
-        return false;
+    private IEnumerable<PublishRepresentationOutput> DocumentOutputs(SeoIndexEntry entry, bool merged)
+    {
+        foreach (var result in _results)
+        {
+            if (result.Representation.IsAggregate)
+            {
+                // Variant rows share one file, even for list routes absent from the projection.
+                // Merged rows can point at different languages' files and must match the route.
+                if (result.Outputs.Count == 0) continue;
+                var output = merged ? FindProjected(result.Representation.Kind, entry) : result.Outputs[0];
+                if (output is not null) yield return output;
+            }
+            else
+            {
+                foreach (var output in result.Outputs.Where(x =>
+                    string.Equals(x.DocumentRoute, entry.Route.Url, StringComparison.OrdinalIgnoreCase)))
+                    yield return output;
+            }
+        }
+    }
+
+    private PublishRepresentationOutput? FindProjected(string kind, SeoIndexEntry entry)
+    {
+        if (_projections.TryGetValue(kind, out var byUrl) &&
+            (byUrl.TryGetValue(entry.Route.Url, out var output) || byUrl.TryGetValue(entry.Canonical, out output)))
+            return output;
+        return null;
     }
 
     private void EnsureRouteNeedles()
@@ -98,13 +124,9 @@ internal sealed class PublishOutputInclusion
     }
 
     private static Dictionary<string, Dictionary<string, PublishRepresentationOutput>> BuildProjections(
-        IReadOnlyList<PublishProjectionResult>? projectionResults)
+        IReadOnlyList<PublishProjectionResult> projectionResults)
     {
         var result = new Dictionary<string, Dictionary<string, PublishRepresentationOutput>>(StringComparer.OrdinalIgnoreCase);
-        if (projectionResults is null)
-        {
-            return result;
-        }
 
         foreach (var group in projectionResults.SelectMany(x => x.Outputs).GroupBy(x => x.Kind, StringComparer.OrdinalIgnoreCase))
         {

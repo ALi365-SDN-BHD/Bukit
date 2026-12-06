@@ -64,7 +64,7 @@ internal static class PublishDocumentBuilder
         ContentRecord? record,
         IReadOnlyList<string> schemaTypes,
         string baseUrl,
-        IReadOnlyList<PublishProjectionResult>? projectionResults,
+        IEnumerable<PublishRepresentationOutput> projectionOutputs,
         string? languageFallback = null,
         string? mergedProjectionStem = null)
     {
@@ -79,7 +79,7 @@ internal static class PublishDocumentBuilder
             NormalizeLastModified(entry.LastModified),
             model?.Title,
             model?.Description,
-            ContentLanguageFallback.Resolve(record?.Presentation.Language, record is null ? null : languageFallback),
+            ContentLanguageFallback.Resolve(record?.Presentation.Language, languageFallback),
             record?.Ownership.Author ?? model?.Article.Author,
             record?.Ownership.Organization,
             record?.Provenance.Source,
@@ -107,10 +107,7 @@ internal static class PublishDocumentBuilder
         {
             ProjectionBaseUrl = baseUrl,
             MergedProjectionStem = mergedProjectionStem,
-            ProjectionOutputs = [.. (projectionResults ?? [])
-                .SelectMany(result => result.Representation.IsAggregate
-                    ? result.Outputs.Take(1)
-                    : result.Outputs.Where(output => string.Equals(output.DocumentRoute, entry.Route.Url, StringComparison.OrdinalIgnoreCase)))]
+            ProjectionOutputs = [.. projectionOutputs]
         };
     }
 

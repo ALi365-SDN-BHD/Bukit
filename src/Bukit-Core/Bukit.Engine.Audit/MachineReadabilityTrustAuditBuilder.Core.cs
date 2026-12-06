@@ -88,8 +88,9 @@ internal static partial class MachineReadabilityTrustAuditBuilder
                 : SeoSchemaValidator.ExtractSchemaTypes(model.JsonLd, entry.Route.Url, jsonLdNotRendered ? [] : seoIssues, searchActionExpected);
             schemaTypes = SeoSchemaValidator.AddKeptHeadSchemaTypes(schemaTypes, html, entry.Route.Url, seoIssues, searchActionExpected);
 
-            var document = PublishDocumentBuilder.Build(entry, model, record, schemaTypes, config.Site.BaseUrl, projectionResults,
-                variantLanguage ?? defaultLanguageFallback, projectionStem);
+            var languageFallback = routeSources is not null || record is not null ? variantLanguage ?? defaultLanguageFallback : null;
+            var document = inclusion.BuildDocument(entry, model, record, schemaTypes, config.Site.BaseUrl,
+                languageFallback, merged: routeSources is not null, projectionStem);
             HtmlDocumentTitleInspection? titleInspection = null;
             if (!outputExists)
             {

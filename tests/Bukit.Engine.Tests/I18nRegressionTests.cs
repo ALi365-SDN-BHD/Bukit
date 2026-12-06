@@ -133,6 +133,8 @@ public sealed class I18nRegressionTests : IDisposable
     [InlineData("atom", "atom.xml", "<feed xmlns='http://www.w3.org/2005/Atom'><entry><link href='https://example.com/docs/en/a/b/'/><summary>/docs/en/a/</summary></entry></feed>")]
     [InlineData("jsonfeed", "feed.json", "{\"items\":[{\"url\":\"https://example.com/docs/en/a/b/\",\"content_text\":\"/docs/en/a/\"}]}")]
     [InlineData("agent-manifest", "agent-manifest.json", "{\"documents\":[{\"route\":\"/docs/en/a/b/\",\"entities\":[\"/docs/en/a/\"]}]}")]
+    [InlineData("search", "search.json", "{\"documents\":[{\"url\":\"/docs/en/a/b/\"}]}")]
+    [InlineData("agent-manifest", "agent-manifest.json", "[{\"route\":\"/docs/en/a/b/\"}]")]
     public void RootInventory_RequiresExactEntryUrl(string kind, string path, string contents)
     {
         File.WriteAllText(Path.Combine(_root, path), contents);
@@ -140,6 +142,71 @@ public sealed class I18nRegressionTests : IDisposable
         var outputs = I18nRootProjectionInventory.BuildOutputs(_root, new PublishRepresentation(kind, path, true), [variant]);
         Assert.False(Assert.Single(outputs, output => output.Url == "/docs/en/a/").Exists);
         Assert.True(Assert.Single(outputs, output => output.Url == "/docs/en/a/b/").Exists);
+    }
+
+    [Fact]
+    public void VariantPublishAudit_PreservesLocalAggregateUrlsForPagesWithoutProjectionRows()
+    {
+        var original = Config();
+        var config = original with { Site = original.Site with { BaseUrl = "/en", Language = "en" } };
+        var variant = Variant("en", Document("unlisted", "en"));
+        var kinds = new[] { new PublishRepresentation("search", "search.json", true), new PublishRepresentation("llms", "llms.txt", true) };
+        var projections = kinds.Select(rep => new PublishProjectionResult(rep, [
+            new(rep.Kind, "/one/", rep.Path, true, true),
+            new(rep.Kind, "/two/", rep.Path, true, true)
+        ])).ToArray();
+        // The variant inventory describes the shared files, but has no per-route row for this list page.
+        File.WriteAllText(Path.Combine(_root, "llms.txt"), "- [List](/en/unlisted/)");
+        SeoAuditReportWriter.Write(config, _root, variant.SeoIndex, variant.SeoModels, variant.ContentGraph,
+            new AuditLogger(), projectionResults: projections);
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(_root, ".bukit", "publish-audit-report.json")));
+        var row = Assert.Single(json.RootElement.GetProperty("documents").EnumerateArray());
+        var reps = row.GetProperty("representations").EnumerateArray().ToDictionary(x => x.GetProperty("kind").GetString()!);
+        foreach (var rep in kinds)
+        {
+            Assert.Equal("/en/" + rep.Path, reps[rep.Kind].GetProperty("url").GetString());
+            Assert.Equal(rep.Path, reps[rep.Kind].GetProperty("path").GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData("en/search.json")]
+    [InlineData("search.json")]
+    public void MergedPublishAudit_UsesVariantLanguageAndPublishedAggregateLocations(string englishSearchPath)
+    {
+        var config = Config() with { Site = Config().Site with { BaseUrl = "/docs" } };
+        var zh = Variant("zh", Document("home", "zh")) with { BaseUrl = "/docs", ContentGraph = CanonicalContentGraph.Empty };
+        var en = Variant("en", Document("home", "en"), Document("absent", "en")) with { ContentGraph = CanonicalContentGraph.Empty };
+        var variants = new[] { zh, en };
+        var prefixes = new Dictionary<string, string> { ["zh"] = "", ["en"] = "en" };
+        File.WriteAllText(Path.Combine(_root, "agent-manifest.json"), """
+            {"documents":[{"route":"/docs/en/absent/","representations":[{"kind":"html","url":"/docs/home/"}]}],
+             "lists":[{"route":"/home/","representations":[{"kind":"html","url":"/docs/en/home/"}]}]}
+            """);
+        Directory.CreateDirectory(Path.Combine(_root, "en"));
+        const string rootSearch = """[{"url":"/docs/home/"},{"url":"/docs/en/home/"}]""";
+        File.WriteAllText(Path.Combine(_root, "search.json"), rootSearch);
+        File.WriteAllText(Path.Combine(_root, "en", "search.json"), """[{"url":"/docs/en/home/"}]""");
+        var manifest = new PublishRepresentation("agent-manifest", "agent-manifest.json", true);
+        var search = new PublishRepresentation("search", "search.json", true);
+        var manifestRows = I18nRootProjectionInventory.BuildOutputs(_root, manifest, variants);
+        var searchRows = I18nRootProjectionInventory.BuildOutputs(_root, search, variants,
+            languagePath: language => language == "en" ? englishSearchPath : "search.json");
+        SeoAuditReportWriter.WriteMerged(config, _root, variants.Select(x => x.ToPublishedVariant()).ToArray(),
+            new AuditLogger(), prefixes, [new(manifest, manifestRows), new(search, searchRows)]);
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(_root, ".bukit", "publish-audit-report.json")));
+        var rows = json.RootElement.GetProperty("documents").EnumerateArray().ToDictionary(x => x.GetProperty("routeUrl").GetString()!);
+        Assert.False(rows["/docs/en/absent/"].GetProperty("manifestIncluded").GetBoolean());
+        foreach (var (route, language, path) in new[] { ("/docs/home/", "zh", "search.json"), ("/docs/en/home/", "en", englishSearchPath) })
+        {
+            var row = rows[route];
+            Assert.Equal(language, row.GetProperty("language").GetString());
+            Assert.True(row.GetProperty("manifestIncluded").GetBoolean());
+            var reps = row.GetProperty("representations").EnumerateArray().ToDictionary(x => x.GetProperty("kind").GetString()!);
+            Assert.True(reps["agent-manifest"].GetProperty("generated").GetBoolean());
+            Assert.Equal(path, reps["search"].GetProperty("path").GetString());
+            Assert.Equal("/docs/" + path, reps["search"].GetProperty("url").GetString());
+        }
     }
 
     [Theory]

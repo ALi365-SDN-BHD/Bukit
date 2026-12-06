@@ -114,17 +114,56 @@ internal static class I18nRootProjectionInventory
     {
         using var json = JsonDocument.Parse(text);
         var items = json.RootElement;
-        var arrayName = kind == "jsonfeed" ? "items" : "documents";
+        if (kind == "agent-manifest")
+        {
+            if (items.ValueKind == JsonValueKind.Array)
+            {
+                ReadManifestUrls(items, urls);
+            }
+            else if (items.ValueKind == JsonValueKind.Object)
+            {
+                if (items.TryGetProperty("documents", out var documents)) ReadManifestUrls(documents, urls);
+                if (items.TryGetProperty("lists", out var lists)) ReadManifestUrls(lists, urls);
+            }
+            return;
+        }
+
         if (items.ValueKind != JsonValueKind.Array &&
-            (items.ValueKind != JsonValueKind.Object || !items.TryGetProperty(arrayName, out items)))
+            (items.ValueKind != JsonValueKind.Object || !items.TryGetProperty(kind == "jsonfeed" ? "items" : "documents", out items)))
             return;
         if (items.ValueKind != JsonValueKind.Array) return;
         foreach (var item in items.EnumerateArray())
         {
             if (item.ValueKind == JsonValueKind.Object &&
-                item.TryGetProperty(kind == "agent-manifest" ? "route" : "url", out var url) &&
+                item.TryGetProperty("url", out var url) &&
                 url.ValueKind == JsonValueKind.String)
                 urls.Add(url.GetString()!);
+        }
+    }
+
+    private static void ReadManifestUrls(JsonElement entries, HashSet<string> urls)
+    {
+        if (entries.ValueKind != JsonValueKind.Array)
+            return;
+
+        foreach (var entry in entries.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object) continue;
+            if (!entry.TryGetProperty("representations", out var representations))
+            {
+                // Older manifests identify the page by its route alone.
+                if (entry.TryGetProperty("route", out var route) && route.ValueKind == JsonValueKind.String)
+                    urls.Add(route.GetString()!);
+                continue;
+            }
+            if (representations.ValueKind != JsonValueKind.Array) continue;
+            foreach (var rep in representations.EnumerateArray())
+            {
+                if (rep.ValueKind == JsonValueKind.Object && rep.TryGetProperty("kind", out var kind) &&
+                    kind.ValueKind == JsonValueKind.String && kind.GetString() == "html" &&
+                    rep.TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.String)
+                    urls.Add(url.GetString()!);
+            }
         }
     }
 
