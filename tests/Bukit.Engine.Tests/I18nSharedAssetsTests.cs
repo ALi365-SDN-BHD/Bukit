@@ -686,11 +686,13 @@ public sealed class I18nSharedAssetsTests
     }
 
     [Theory]
-    [InlineData("/", true, "assets/uploads/photo.jpg", false)]
-    [InlineData("/repo", false, "assets/uploads/photo.jpg", false)]
-    [InlineData("/repo", true, "assets/images/noneimg-news.jpg", false)]
-    [InlineData("/repo", true, "assets/images/noneimg-news.jpg", true)]
-    public void RenderedMedia_ValidatesTheDestinationNamedByTheUrl(string baseUrl, bool includeMedia, string destination, bool shared)
+    [InlineData("/", true, "assets/uploads/photo.jpg", false, "")]
+    [InlineData("/repo", false, "assets/uploads/photo.jpg", false, "")]
+    [InlineData("/repo", true, "assets/images/noneimg-news.jpg", false, "")]
+    [InlineData("/repo", true, "assets/images/noneimg-news.jpg", true, "")]
+    [InlineData("/repo", false, "assets/uploads/photo.jpg", false, "//example.test")]
+    [InlineData("/", true, "assets/images/noneimg-news.jpg", true, "//EXAMPLE.test:443")]
+    public void RenderedMedia_ValidatesTheDestinationNamedByTheUrl(string baseUrl, bool includeMedia, string destination, bool shared, string authority)
     {
         using var site = CreateSite();
         WriteSite(site, enabled: true, clean: true, paths: shared ? "[assets/]" : "[assets/css/]", baseUrl: baseUrl, includeMedia: includeMedia);
@@ -707,7 +709,7 @@ public sealed class I18nSharedAssetsTests
             SiteBuilder.BuildTime, SharedAssets: scope);
         var childFile = new AssetOutputItem("child", destination, AssetOutputCategory.Static);
         var page = new AssetOutputItem("page", "index.html", AssetOutputCategory.Render, Operation: AssetOutputOperation.Render);
-        site.Sandbox.Write("dist/zh-CN/index.html", $"<img src=\"{childBase}/{destination}\">");
+        site.Sandbox.Write("dist/zh-CN/index.html", $"<img src=\"{authority}{childBase}/{destination}\">");
         // A root copy cannot satisfy the child URL, even if the child file was planned.
         Assert.Throws<IOException>(() => new ContentMediaOutput(context).ValidateOutputs([childFile, page]));
         site.Sandbox.Write($"dist/zh-CN/{destination}", "child copy");
@@ -715,7 +717,7 @@ public sealed class I18nSharedAssetsTests
         File.Delete(site.Sandbox.PathFor($"dist/{destination}"));
         new ContentMediaOutput(context).ValidateOutputs([childFile, page]);
 
-        site.Sandbox.Write("dist/zh-CN/index.html", $"<img srcset=\"{rootBase}/{destination}?v=1#photo 2x\">");
+        site.Sandbox.Write("dist/zh-CN/index.html", $"<img srcset=\"{authority}{rootBase}/{destination}?v=1#photo 2x\">");
         var error = Assert.Throws<IOException>(() => new ContentMediaOutput(context).ValidateOutputs([childFile, page]));
         Assert.Contains(destination, error.Message, StringComparison.Ordinal);
 
@@ -724,6 +726,11 @@ public sealed class I18nSharedAssetsTests
         var output = new ContentMediaOutput(context);
         output.ValidateOutputs([page]);
         Assert.Empty(output.SharedMediaDestinations);
+
+        // Both URLs name other origins; neither needs a file in the child's output.
+        site.Sandbox.Write("dist/zh-CN/index.html",
+            $"<img srcset=\"//cdn.example.test{childBase}/{destination} 1x, //example.test:8443{childBase}/{destination} 2x\">");
+        new ContentMediaOutput(context).ValidateOutputs([page]);
     }
 
     [Fact]

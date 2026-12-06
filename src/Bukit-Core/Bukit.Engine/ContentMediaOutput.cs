@@ -26,6 +26,7 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
     private readonly string _mediaPrefix = ContentProviderFactory.BuildEffectiveMediaConfig(context.Config.Content.Media, context.RootDir, context.MediaDownloadDir).UrlBase.TrimEnd('/');
     private readonly string _baseUrl = BuildPathUtils.NormalizeBaseUrl(context.BaseUrl).TrimEnd('/');
     private readonly string _rootBaseUrl = BuildPathUtils.NormalizeBaseUrl(context.RootBaseUrl ?? context.BaseUrl).TrimEnd('/');
+    private readonly Uri? _siteUrl = Uri.TryCreate(context.Config.Site.Url, UriKind.Absolute, out var site) ? site : null;
 
     internal ContentDocument NormalizeDocument(ContentDocument document, bool collect = false)
     {
@@ -222,8 +223,8 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
         {
             var value = WebUtility.HtmlDecode(reference.Value);
             var rewritten = reference.Kind == HtmlMediaReferenceKind.Srcset
-                ? SrcsetUrl().Replace(value, match => match.Value[..(match.Groups["url"].Index - match.Index)] + RewriteUrl(match.Groups["url"].Value, collect, requireFallback: true, page))
-                : RewriteUrl(value, collect, requireFallback: true, page);
+                ? SrcsetUrl().Replace(value, match => match.Value[..(match.Groups["url"].Index - match.Index)] + RewriteHtmlUrl(match.Groups["url"].Value, collect, page))
+                : RewriteHtmlUrl(value, collect, page);
             result.Append(html, last, reference.ValueStart - last);
             result.Append(WebUtility.HtmlEncode(rewritten));
             last = reference.ValueStart + reference.ValueLength;
@@ -232,13 +233,25 @@ internal sealed partial class ContentMediaOutput(BuildVariantContext context) : 
         return result.ToString();
     }
 
+    private string RewriteHtmlUrl(string value, bool collect, RenderedPage? page)
+    {
+        if (page is not null && value.StartsWith("//", StringComparison.Ordinal))
+        {
+            if (_siteUrl is null || _siteUrl.Scheme is not ("http" or "https") ||
+                !Uri.TryCreate(_siteUrl, value, out var resolved) || resolved.Port != _siteUrl.Port ||
+                !string.Equals(resolved.IdnHost, _siteUrl.IdnHost, StringComparison.OrdinalIgnoreCase)) return value;
+            value = resolved.PathAndQuery + resolved.Fragment;
+        }
+        return RewriteUrl(value, collect, requireFallback: true, page);
+    }
+
     private string RewriteUrl(string value, bool collect, bool requireFallback = false, RenderedPage? page = null)
     {
         var path = value;
         if (Uri.TryCreate(value, UriKind.Absolute, out var absolute) && absolute.Scheme is "http" or "https")
         {
-            if (!Uri.TryCreate(context.Config.Site.Url, UriKind.Absolute, out var site) ||
-                !string.Equals(site.GetLeftPart(UriPartial.Authority), absolute.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)) return value;
+            if (_siteUrl is null ||
+                !string.Equals(_siteUrl.GetLeftPart(UriPartial.Authority), absolute.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)) return value;
             path = absolute.PathAndQuery + absolute.Fragment;
         }
         if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal)) return value;
