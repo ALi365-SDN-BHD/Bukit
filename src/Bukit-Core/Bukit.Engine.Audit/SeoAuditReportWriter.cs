@@ -101,9 +101,8 @@ internal static partial class SeoAuditReportWriter
             : config with { Site = config.Site with { Language = rootLanguage } };
         var auditResult = MachineReadabilityTrustAuditBuilder.Build(auditConfig, outputDir, seoIndex, seoModels,
             new CanonicalContentGraph(records, entities), requireHreflangTargets: true, actualProjections, documentsByOutputPath,
-            routeLanguages: routeLanguages);
-        WriteReport(outputDir, auditResult, logger, logIssues: false);
-        LogIssues(WithVariantIssues(auditResult.SeoReport.Issues, variantIssues ?? []), logger);
+            routeLanguages: routeLanguages, variantIssues: variantIssues ?? []);
+        WriteReport(outputDir, auditResult, logger);
         return auditResult.SeoReport;
     }
 
@@ -112,14 +111,14 @@ internal static partial class SeoAuditReportWriter
         => LogIssues(WithVariantIssues([], variantIssues), logger);
 
     // Language variants write their reports without logging them. Some checks run only there
-    // (for example on a per-language sitemap in split mode), so the merged log adds those issues,
-    // with the language prefix on the route, and logs every distinct issue once.
+    // (for example on a per-language sitemap in split mode), so the merged audit adds those issues,
+    // with the language prefix on the route, and reports every distinct issue once.
     internal static List<SeoAuditIssue> WithVariantIssues(
-        IReadOnlyList<SeoAuditIssue> mergedIssues,
+        IEnumerable<SeoAuditIssue> mergedIssues,
         IReadOnlyList<VariantAuditIssues> variantIssues)
     {
         var seen = new HashSet<SeoAuditIssue>();
-        var issues = new List<SeoAuditIssue>(mergedIssues.Count);
+        var issues = new List<SeoAuditIssue>();
         issues.AddRange(mergedIssues.Where(seen.Add));
         foreach (var variant in variantIssues)
         {

@@ -4,8 +4,9 @@ namespace Bukit.Engine;
 
 internal sealed class BuildDiagnosticLogger : ILogger
 {
-    private sealed class Counters
+    private sealed class Counters(bool fullWarnings)
     {
+        internal readonly bool FullWarnings = fullWarnings;
         internal int WarningCount;
         internal int ErrorCount;
         internal readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> WarningsByKind = new(StringComparer.Ordinal);
@@ -17,8 +18,8 @@ internal sealed class BuildDiagnosticLogger : ILogger
     private readonly ILogger _inner;
     private readonly Counters _counters;
 
-    internal BuildDiagnosticLogger(ILogger inner)
-        : this(inner, new Counters())
+    internal BuildDiagnosticLogger(ILogger inner, bool? fullWarnings = null)
+        : this(inner, new Counters(fullWarnings ?? Environment.GetEnvironmentVariable("BUKIT_FULL_WARNINGS") == "1"))
     {
     }
 
@@ -40,7 +41,7 @@ internal sealed class BuildDiagnosticLogger : ILogger
     public void Warn(string message)
     {
         Interlocked.Increment(ref _counters.WarningCount);
-        var kind = WarningKind(message);
+        var kind = _counters.FullWarnings ? null : WarningKind(message);
         if (kind is not null && _counters.WarningsByKind.AddOrUpdate(kind, 1, static (_, n) => n + 1) > MaxWarningsPerKind)
         {
             return;

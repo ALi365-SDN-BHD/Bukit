@@ -20,7 +20,8 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         IReadOnlyList<PublishProjectionResult>? projectionResults = null,
         IReadOnlyDictionary<string, ContentDocument>? documentsByOutputPath = null,
         AuditOutputReadPaths? readPaths = null,
-        IReadOnlyDictionary<string, string>? routeLanguages = null)
+        IReadOnlyDictionary<string, string>? routeLanguages = null,
+        IReadOnlyList<VariantAuditIssues>? variantIssues = null)
     {
         contentGraph ??= CanonicalContentGraph.Empty;
         var inclusion = new PublishOutputInclusion(seoIndex.Values, projectionResults);
@@ -267,8 +268,13 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             .ThenBy(x => x.Message, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var sortedIssues = seoIssues
-            .Concat(sortedPublishIssues.Select(x => x.ToSeoIssue()))
+        IEnumerable<SeoAuditIssue> allIssues = seoIssues.Concat(sortedPublishIssues.Select(x => x.ToSeoIssue()));
+        if (variantIssues is not null)
+        {
+            allIssues = SeoAuditReportWriter.WithVariantIssues(allIssues, variantIssues);
+        }
+
+        var sortedIssues = allIssues
             .OrderBy(x => SeverityRank(x.Severity))
             .ThenBy(x => x.Route ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ThenBy(x => x.Code, StringComparer.OrdinalIgnoreCase)

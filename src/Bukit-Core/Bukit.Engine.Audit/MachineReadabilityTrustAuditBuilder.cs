@@ -23,7 +23,8 @@ internal static partial class MachineReadabilityTrustAuditBuilder
         IReadOnlyList<PublishProjectionResult>? projectionResults = null,
         IReadOnlyDictionary<string, ContentDocument>? documentsByOutputPath = null,
         AuditOutputReadPaths? readPaths = null,
-        IReadOnlyDictionary<string, string>? routeLanguages = null)
+        IReadOnlyDictionary<string, string>? routeLanguages = null,
+        IReadOnlyList<VariantAuditIssues>? variantIssues = null)
     {
         return BuildPublishAuditCore(
             config,
@@ -35,6 +36,7 @@ internal static partial class MachineReadabilityTrustAuditBuilder
             projectionResults,
             documentsByOutputPath,
             readPaths,
-            routeLanguages);
+            routeLanguages,
+            variantIssues);
     }
 }

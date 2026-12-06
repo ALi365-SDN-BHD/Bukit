@@ -172,6 +172,7 @@ the worker's `BKT-xxxx` code and reason.
 | `GITHUB_TOKEN` | Default deploy token; choose another variable with `--token-env NAME` (pass the name, never the value). With `--secrets-stdin`, the same name is looked up in the stdin JSON first. During `deploy`, a token read from stdin is handed to git's credential helper over a private local endpoint and is not placed in the `git` child's environment or command line. A token read from the environment remains in Bukit's environment and is inherited by git children. |
 | `BUKIT_DEPLOY_GIT_TIMEOUT_SECONDS` | Per-git-command deploy timeout, default 300, `0` = no limit. |
 | `BUKIT_BUILD_MODE=release\|profile`, `BUKIT_PROFILE`, `BUKIT_RELEASE` | Make `securityFailMode: auto` strict, like `--ci`. `BUKIT_PROFILE` counts with any non-empty value; `BUKIT_RELEASE` with any non-empty value except `0` or `false`. |
+| `BUKIT_FULL_WARNINGS=1` | Log every build warning individually, including repeated rules. The default shows up to five per rule and a suppression summary. |
 | `BUKIT_TRACE_ID`, `BUKIT_SPAN_ID` | Added to JSON log lines. |
 
 ### Logs and JSON errors

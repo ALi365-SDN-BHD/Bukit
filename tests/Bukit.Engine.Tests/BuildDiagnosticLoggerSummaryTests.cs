@@ -22,7 +22,7 @@ public sealed class BuildDiagnosticLoggerSummaryTests
     public void Warn_RepeatedKind_IsCappedAndSummarizedButFullyCounted()
     {
         var inner = new CaptureLogger();
-        var logger = new BuildDiagnosticLogger(inner);
+        var logger = new BuildDiagnosticLogger(inner, fullWarnings: false);
         for (var i = 0; i < 12; i++)
         {
             logger.Warn($"seo.json_ld_missing route=/{i}/");
@@ -39,10 +39,25 @@ public sealed class BuildDiagnosticLoggerSummaryTests
     }
 
     [Fact]
+    public void FullWarnings_LogsEveryRouteInOrderAcrossForwardingWithoutSuppressionSummary()
+    {
+        var inner = new CaptureLogger();
+        var logger = new BuildDiagnosticLogger(inner, fullWarnings: true);
+        var forwarded = logger.ForwardTo(inner);
+        var messages = Enumerable.Range(0, 12).Select(i => $"seo.audit severity=warning code=seo.example route=/{i}/").ToArray();
+        foreach (var message in messages)
+            forwarded.Warn(message);
+
+        logger.FlushWarningSummary();
+        Assert.Equal(messages, inner.Warnings);
+        Assert.Equal(messages.Length, logger.WarningCount);
+    }
+
+    [Fact]
     public void FlushWarningSummary_BelowCap_LogsNothingExtra()
     {
         var inner = new CaptureLogger();
-        var logger = new BuildDiagnosticLogger(inner);
+        var logger = new BuildDiagnosticLogger(inner, fullWarnings: false);
         logger.Warn("seo.json_ld_missing route=/1/");
         logger.FlushWarningSummary();
         Assert.Single(inner.Warnings);

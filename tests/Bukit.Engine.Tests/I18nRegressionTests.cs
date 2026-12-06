@@ -388,7 +388,7 @@ public sealed class I18nRegressionTests : IDisposable
     }
 
     [Fact]
-    public void MergedAuditLog_AddsVariantOnlyIssuesOnceWithLanguageRoutes()
+    public void MergedAuditReportAndLog_IncludeIdenticalScopedIssuesAndCounts()
     {
         // Split sitemap mode: only the per-language audits read <lang>/sitemap.xml.
         var config = Config();
@@ -416,6 +416,19 @@ public sealed class I18nRegressionTests : IDisposable
         SeoAuditReportWriter.WriteMerged(config, _root, variants.Select(variant => variant.ToPublishedVariant()).ToArray(), logger,
             LanguagePrefixes, variantIssues: variantIssues);
 
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(_root, ".bukit", "seo-report.json")));
+        var issues = json.RootElement.GetProperty("issues").EnumerateArray().ToArray();
+        var expectedLines = issues.Select(issue =>
+        {
+            var code = issue.GetProperty("code").GetString()!;
+            var prefix = code.Split('.')[0];
+            return $"{prefix}.audit severity={issue.GetProperty("severity").GetString()} code={code} route={issue.GetProperty("route").GetString() ?? "-"} message={issue.GetProperty("message").GetString()}";
+        });
+        Assert.Equal(expectedLines, logger.Lines);
+        var summary = json.RootElement.GetProperty("summary");
+        foreach (var severity in new[] { "warning", "error" })
+            Assert.Equal(issues.Count(issue => issue.GetProperty("severity").GetString() == severity),
+                summary.GetProperty(severity + "Count").GetInt32());
         Assert.Equal(logger.Lines.Count, logger.Lines.Distinct(StringComparer.Ordinal).Count());
         foreach (var language in new[] { "en", "zh" })
             Assert.Single(logger.Lines, line =>
