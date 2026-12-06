@@ -26,6 +26,7 @@ internal sealed record BuildVariantResult(
     IReadOnlyList<RouteInfo>? StaticRoutes = null,
     IReadOnlyList<PluginOutputTrackingInfo>? PluginOutputs = null)
 {
+    internal IReadOnlyDictionary<string, string>? DeferredRootMediaPages { get; init; }
     internal ManifestSetupResult? PendingManifest { get; init; }
     internal IReadOnlyList<AssetOutputItem> PlannedOutputs { get; init; } = [];
     /// <summary>Signed-link findings a language variant leaves for the parent to log once.</summary>

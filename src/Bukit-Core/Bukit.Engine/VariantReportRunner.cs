@@ -44,7 +44,7 @@ internal static class VariantReportRunner
             variantStageMetrics, templateResolver, analyticsBuildState, logger, projectionResults,
             reportTimer).ConfigureAwait(false);
         reportTimer.Complete();
-        return result;
+        return result with { DeferredRootMediaPages = media?.DeferredRootMediaPages };
     }
 
     private static Task<IReadOnlyList<PublishProjectionResult>> WriteProjectionsAsync(

@@ -185,7 +185,8 @@ internal static class I18nWorktreeProtocol
             warningCount,
             errorCount,
             result.SignedLinks,
-            result.AuditIssues);
+            result.AuditIssues,
+            result.DeferredRootMediaPages);
     }
 
     private static async Task<Dictionary<string, ContentBody>> CaptureBodiesAsync(
@@ -257,7 +258,8 @@ internal static class I18nWorktreeProtocol
                 x.Category,
                 Operation: x.Operation))],
             SignedLinks = snapshot.SignedLinks ?? [],
-            AuditIssues = snapshot.AuditIssues ?? []
+            AuditIssues = snapshot.AuditIssues ?? [],
+            DeferredRootMediaPages = snapshot.DeferredRootMediaPages
         };
     }
 

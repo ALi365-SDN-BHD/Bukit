@@ -392,6 +392,7 @@ public sealed partial class SiteEngine
         CancellationToken cancellationToken)
     {
         var reportTimer = new ReportStageTimer(buildLogger, ReportStageTimer.FinalizeScope);
+        ContentMediaOutput.ValidateDeferredRootMedia(config, variantResults);
         var (completedManifest, projectionResults) = WriteRootOutputs(
             config, rootDir, overrides, outputDir, rootBaseUrl, variantResults, buildLogger, reportTimer);
         reportTimer.Step("seo-audit-merged", () => LogMergedDiagnostics(config, outputDir, variantResults, buildLogger, projectionResults));

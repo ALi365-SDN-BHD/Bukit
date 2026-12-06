@@ -265,7 +265,7 @@ internal static class ContentProviderFactory
     }
 
     /// <summary>The site path of the media placeholder: trimmed, defaulted and root-relative.</summary>
-    private static string NormalizeDefaultImageUrl(string? defaultImageUrl)
+    internal static string NormalizeDefaultImageUrl(string? defaultImageUrl)
     {
         var value = (defaultImageUrl ?? string.Empty).Trim();
         if (value.Length == 0)

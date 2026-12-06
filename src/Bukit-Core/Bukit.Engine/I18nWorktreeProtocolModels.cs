@@ -98,7 +98,8 @@ internal sealed record I18nVariantSnapshot(
     int WarningCount,
     int ErrorCount,
     IReadOnlyList<Incremental.SignedLinkFinding>? SignedLinks = null,
-    IReadOnlyList<SeoAuditIssue>? AuditIssues = null);
+    IReadOnlyList<SeoAuditIssue>? AuditIssues = null,
+    IReadOnlyDictionary<string, string>? DeferredRootMediaPages = null);
 
 internal sealed record I18nConfigIdentity(
     AppConfig Config,

@@ -692,7 +692,10 @@ public sealed class I18nSharedAssetsTests
     [InlineData("/repo", true, "assets/images/noneimg-news.jpg", true, "")]
     [InlineData("/repo", false, "assets/uploads/photo.jpg", false, "//example.test")]
     [InlineData("/", true, "assets/images/noneimg-news.jpg", true, "//EXAMPLE.test:443")]
-    public void RenderedMedia_ValidatesTheDestinationNamedByTheUrl(string baseUrl, bool includeMedia, string destination, bool shared, string authority)
+    [InlineData("/repo", false, "assets/uploads/photo.jpg", false, "//example.test", "src={url}")]
+    [InlineData("/", true, "assets/images/noneimg-news.jpg", true, "//example.test", "src=\" &#9;{url} &#10;\"")]
+    [InlineData("/", true, "assets/images/noneimg-news.jpg", true, "//example.test", "srcset={url}")]
+    public void RenderedMedia_ValidatesTheDestinationNamedByTheUrl(string baseUrl, bool includeMedia, string destination, bool shared, string authority, string childAttribute = "src=\"{url}\"")
     {
         using var site = CreateSite();
         WriteSite(site, enabled: true, clean: true, paths: shared ? "[assets/]" : "[assets/css/]", baseUrl: baseUrl, includeMedia: includeMedia);
@@ -709,7 +712,8 @@ public sealed class I18nSharedAssetsTests
             SiteBuilder.BuildTime, SharedAssets: scope);
         var childFile = new AssetOutputItem("child", destination, AssetOutputCategory.Static);
         var page = new AssetOutputItem("page", "index.html", AssetOutputCategory.Render, Operation: AssetOutputOperation.Render);
-        site.Sandbox.Write("dist/zh-CN/index.html", $"<img src=\"{authority}{childBase}/{destination}\">");
+        var attribute = childAttribute.Replace("{url}", $"{authority}{childBase}/{destination}", StringComparison.Ordinal);
+        site.Sandbox.Write("dist/zh-CN/index.html", $"<img {attribute}>");
         // A root copy cannot satisfy the child URL, even if the child file was planned.
         Assert.Throws<IOException>(() => new ContentMediaOutput(context).ValidateOutputs([childFile, page]));
         site.Sandbox.Write($"dist/zh-CN/{destination}", "child copy");
@@ -727,10 +731,152 @@ public sealed class I18nSharedAssetsTests
         output.ValidateOutputs([page]);
         Assert.Empty(output.SharedMediaDestinations);
 
-        // Both URLs name other origins; neither needs a file in the child's output.
+        // Off-origin URLs and markup inside comments do not need a file in the child output.
         site.Sandbox.Write("dist/zh-CN/index.html",
+            $"<!-- <img src=//example.test{childBase}/{destination}> --><img src=//cdn.example.test{childBase}/{destination}>" +
             $"<img srcset=\"//cdn.example.test{childBase}/{destination} 1x, //example.test:8443{childBase}/{destination} 2x\">");
         new ContentMediaOutput(context).ValidateOutputs([page]);
+    }
+
+    [Fact]
+    public void RenderedMedia_RejectsBarePrefixMissingBaseUrlAndRootUrlInSubdirLayout()
+    {
+        using var site = CreateSite();
+        WriteSite(site, enabled: true, clean: true, paths: "[assets/]", baseUrl: "/repo", includeMedia: true);
+        var config = site.Config with
+        {
+            Site = site.Config.Site with { Language = "zh-CN", BaseUrl = "/repo/zh-CN/" },
+            Content = site.Config.Content with { Media = new MediaConfig { DownloadToLocal = true, DownloadDir = "media" } }
+        };
+        Directory.CreateDirectory(site.Output);
+        var scope = SharedAssetScope.TryCreate(site.Config, ["en", "zh-CN"], site.Output, logger: null);
+        var context = new BuildVariantContext(config, site.Root, new ConfigOverrides(), [], CanonicalContentGraph.Empty,
+            NullContentBodyStore.Instance, Path.Combine(site.Output, "zh-CN"), "/repo/zh-CN", site.Root, site.Root, site.Root,
+            site.Cache, new Dictionary<string, IReadOnlyList<Bukit.Rendering.SeoAlternateModel>>(), "/repo", "zh-CN", "en",
+            SiteBuilder.BuildTime, SharedAssets: scope);
+        var page = new AssetOutputItem("page", "index.html", AssetOutputCategory.Render, Operation: AssetOutputOperation.Render);
+        var childMedia = new AssetOutputItem("child", "assets/uploads/photo.jpg", AssetOutputCategory.Media);
+        var childPlaceholder = new AssetOutputItem("child", "assets/images/noneimg-news.jpg", AssetOutputCategory.Static);
+        site.Sandbox.Write("dist/zh-CN/assets/uploads/photo.jpg", "child");
+        site.Sandbox.Write("dist/zh-CN/assets/images/noneimg-news.jpg", "child");
+
+        // Bare /assets/uploads/... and /assets/images/noneimg-news.jpg omit /repo and must fail even when child copies exist.
+        site.Sandbox.Write("dist/zh-CN/index.html", "<img src=\"/assets/uploads/photo.jpg\">");
+        var bareMediaError = Assert.Throws<IOException>(() => new ContentMediaOutput(context).ValidateOutputs([childMedia, page]));
+        Assert.StartsWith("Referenced localized media output is missing: assets/uploads/photo.jpg ", bareMediaError.Message, StringComparison.Ordinal);
+
+        site.Sandbox.Write("dist/zh-CN/index.html", "<img src=\"/assets/images/noneimg-news.jpg\">");
+        var barePlaceholderError = Assert.Throws<IOException>(() => new ContentMediaOutput(context).ValidateOutputs([childPlaceholder, page]));
+        Assert.Contains("Referenced by: index.html", barePlaceholderError.Message, StringComparison.Ordinal);
+
+        // Properly prefixed /repo/zh-CN/... URLs pass against the child output.
+        site.Sandbox.Write("dist/zh-CN/index.html",
+            "<img src=\"/repo/zh-CN/assets/uploads/photo.jpg\"><img src=\"/repo/zh-CN/assets/images/noneimg-news.jpg\">");
+        new ContentMediaOutput(context).ValidateOutputs([childMedia, childPlaceholder, page]);
+
+        // Placeholder configured inside media.urlBase still reports referring pages when missing at root.
+        var mediaPlaceholderContext = context with
+        {
+            Config = config with
+            {
+                Content = config.Content with
+                {
+                    Media = new MediaConfig
+                    {
+                        DownloadToLocal = true,
+                        DownloadDir = "media",
+                        DefaultImageUrl = "/assets/uploads/placeholder.jpg"
+                    }
+                }
+            }
+        };
+        site.Sandbox.Write("dist/zh-CN/index.html", "<img src=\"/repo/assets/uploads/placeholder.jpg\">");
+        var rootPlaceholderError = Assert.Throws<IOException>(() => new ContentMediaOutput(mediaPlaceholderContext).ValidateOutputs([page]));
+        Assert.Contains("Referenced by: index.html", rootPlaceholderError.Message, StringComparison.Ordinal);
+
+        // Subdir layout (defaultLanguageInSubdir: true) has no root language; root media/placeholder URLs cannot fall back to child output.
+        var subdirConfig = config with
+        {
+            Site = config.Site with
+            {
+                BaseUrl = "/zh-CN/",
+                DefaultLanguageInSubdir = true,
+                SharedAssets = new SharedAssetsConfig { Enabled = false }
+            }
+        };
+        var subdirContext = context with { Config = subdirConfig, BaseUrl = "/zh-CN", RootBaseUrl = "/", SharedAssets = null };
+        site.Sandbox.Write("dist/zh-CN/index.html", "<img src=\"/assets/uploads/photo.jpg\">");
+        Assert.Throws<IOException>(() => new ContentMediaOutput(subdirContext).ValidateOutputs([childMedia, page]));
+        site.Sandbox.Write("dist/zh-CN/index.html", "<img src=\"/assets/images/noneimg-news.jpg\">");
+        var subdirPlaceholderError = Assert.Throws<IOException>(() => new ContentMediaOutput(subdirContext).ValidateOutputs([childPlaceholder, page]));
+        Assert.Contains("Referenced by: index.html", subdirPlaceholderError.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("assets/uploads/stale.jpg", false)]
+    [InlineData("assets/images/noneimg-news.jpg", true)]
+    public async Task SharedAssetsIncrementalBuild_RejectsStaleUnownedRootMediaAndPlaceholder(string image, bool isPlaceholder)
+    {
+        using var site = CreateSite();
+        site.Sandbox.Write($"static/{image}", "root-v1");
+        site.Sandbox.Write("layouts/layouts/base.html", """
+            <!DOCTYPE html>
+            <html lang="{{ site.language }}"><head></head>
+            <body>{{ content }}{{ if site.language == "zh-CN" }}<img src="/__IMAGE__">{{ end }}</body></html>
+            """.Replace("__IMAGE__", image, StringComparison.Ordinal));
+        WriteSite(site, enabled: true, clean: false, paths: "[assets/]", includeMedia: true);
+        var config = site.Config with
+        {
+            Content = site.Config.Content with
+            {
+                Media = new MediaConfig { DownloadToLocal = true }
+            }
+        };
+
+        await new SiteEngine(new RecordingLogger()).BuildAsync(config, site.Root, new ConfigOverrides { Clean = true, Incremental = true });
+        Assert.True(File.Exists(Path.Combine(site.Output, image)));
+
+        // Remove the source file; incremental build must reject the missing root reference.
+        File.Delete(Path.Combine(site.Root, "static", image));
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            new SiteEngine(new RecordingLogger()).BuildAsync(config, site.Root, new ConfigOverrides { Clean = false, Incremental = true }));
+        Assert.Contains($"Referenced localized media output is missing: {image}", error.Message, StringComparison.Ordinal);
+
+        // Even when a stale unowned file still exists on disk in scope.OutputRoot, ValidateDeferredRootMedia rejects it against root.PlannedOutputs.
+        site.Sandbox.Write($"dist/{image}", "stale-unowned-file");
+        site.Sandbox.Write("dist/zh-CN/index.html", $"<img src=\"/{image}\">");
+        var scope = SharedAssetScope.TryCreate(config, ["en", "zh-CN"], site.Output, logger: null);
+        var zhConfig = config with { Site = config.Site with { Language = "zh-CN", BaseUrl = "/zh-CN/" } };
+        var zhContext = new BuildVariantContext(zhConfig, site.Root, new ConfigOverrides(), [], CanonicalContentGraph.Empty,
+            NullContentBodyStore.Instance, Path.Combine(site.Output, "zh-CN"), "/zh-CN", site.Root, site.Root, site.Root,
+            site.Cache, new Dictionary<string, IReadOnlyList<Bukit.Rendering.SeoAlternateModel>>(), "/", "zh-CN", "en",
+            SiteBuilder.BuildTime, SharedAssets: scope);
+        var page = new AssetOutputItem("page", "index.html", AssetOutputCategory.Render, Operation: AssetOutputOperation.Render);
+        var mediaOutput = new ContentMediaOutput(zhContext);
+        mediaOutput.ValidateOutputs([page]);
+        Assert.NotNull(mediaOutput.DeferredRootMediaPages);
+        var deferredConfig = config with
+        {
+            Content = config.Content with
+            {
+                // Empty DefaultImageUrl exercises NormalizeDefaultImageUrl in ValidateDeferredRootMedia.
+                Media = config.Content.Media with { DefaultImageUrl = isPlaceholder ? "" : config.Content.Media.DefaultImageUrl }
+            }
+        };
+        var rootVariant = new BuildVariantResult("en", site.Output, "/", false, NullContentBodyStore.Instance, [],
+            new Dictionary<string, Bukit.Engine.Abstractions.Plugins.SeoIndexEntry>(), new Dictionary<string, Bukit.Rendering.SeoModel>(), [], 0, 0,
+            new Dictionary<string, int>(), new BuildStageMetrics(new Dictionary<string, long>(), new Dictionary<string, int>()), []) { PlannedOutputs = [] };
+        var zhVariant = rootVariant with
+        {
+            Language = "zh-CN",
+            OutputDir = Path.Combine(site.Output, "zh-CN"),
+            BaseUrl = "/zh-CN/",
+            DeferredRootMediaPages = mediaOutput.DeferredRootMediaPages
+        };
+        var deferredError = Assert.Throws<IOException>(() => ContentMediaOutput.ValidateDeferredRootMedia(deferredConfig, [rootVariant, zhVariant]));
+        Assert.StartsWith($"Referenced localized media output is missing: {image} ", deferredError.Message, StringComparison.Ordinal);
+        if (isPlaceholder)
+            Assert.Contains("Referenced by: zh-CN/index.html", deferredError.Message, StringComparison.Ordinal);
     }
 
     [Fact]

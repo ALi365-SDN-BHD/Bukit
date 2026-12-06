@@ -942,6 +942,69 @@ public sealed class WorktreeBuildCoordinatorTests : IDisposable
         Assert.True(File.Exists(Path.Combine(root, "dist", "zh-CN", "index.html")));
     }
 
+    [Theory]
+    [InlineData("assets/images/noneimg-news.jpg", true)]
+    [InlineData("assets/images/noneimg-news.jpg", false)]
+    [InlineData("assets/uploads/photo.jpg", true)]
+    [InlineData("assets/uploads/photo.jpg", false)]
+    [InlineData("assets/uploads/photo.jpg", false, false)]
+    public async Task RootOnlyStaticMedia_IsCheckedInRootPlanAcrossBuildModes(string image, bool present, bool rootOnly = true)
+    {
+        var root = Path.Combine(_root, "root-only-media");
+        var site = CreateSite(root);
+        File.WriteAllText(site, File.ReadAllText(site)
+            .Replace("languages: [en, zh-CN]", "languages: [zh-CN, en]", StringComparison.Ordinal)
+            .Replace("  defaultLanguage: en", "  defaultLanguage: en\n  defaultLanguageInSubdir: false\n  baseUrl: /repo", StringComparison.Ordinal)
+            .Replace("content:\n", "content:\n  media:\n    downloadToLocal: true\n", StringComparison.Ordinal)
+            .Replace("  layouts: layouts", rootOnly ? "  layouts: layouts\n  rootOnlyStatic: [assets/images/, assets/uploads/photo.jpg]" : "  layouts: layouts", StringComparison.Ordinal));
+        var tag = $"<img src=\"//example.test/repo/{image}?v=1#hero\">";
+        File.WriteAllText(Path.Combine(root, "layouts/pages/page.html"),
+            "{{ content }}{{ if site.language == \"zh-CN\" }}" + tag + "{{ end }}");
+        File.Copy(Path.Combine(root, "layouts/pages/page.html"), Path.Combine(root, "layouts/pages/index.html"), true);
+        if (present)
+        {
+            var source = Path.Combine(root, "static", image);
+            Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+            File.WriteAllText(source, "root image");
+        }
+        await InitializeRepositoryAsync(root);
+
+        var output = Path.Combine(root, "dist");
+        if (present)
+        {
+            Assert.Equal(0, await BuildCommand.RunInProcessAsync(Command(site)));
+            Assert.True(File.Exists(Path.Combine(output, image)));
+            Assert.False(File.Exists(Path.Combine(output, "zh-CN", image)));
+            Assert.Contains(tag, File.ReadAllText(Path.Combine(output, "zh-CN/index.html")), StringComparison.Ordinal);
+            TestCleanup.DeleteDirectory(output, recursive: true);
+            TestCleanup.DeleteDirectory(Path.Combine(root, ".cache"), recursive: true);
+        }
+        else
+        {
+            // Neither an unowned root file nor a same-named child file satisfies the root plan.
+            foreach (var directory in new[] { output, Path.Combine(output, "zh-CN") })
+            {
+                var stale = Path.Combine(directory, image);
+                Directory.CreateDirectory(Path.GetDirectoryName(stale)!);
+                File.WriteAllText(stale, "stale output");
+            }
+            var error = await Assert.ThrowsAsync<IOException>(() => BuildCommand.RunInProcessAsync(Command(site)));
+            Assert.Contains(image, error.Message, StringComparison.Ordinal);
+        }
+        var worker = await RunProcessAsync("dotnet", [typeof(BuildCommand).Assembly.Location, "build", "--config", site], root);
+        Assert.True((worker.ExitCode == 0) == present, worker.Output);
+        if (present)
+        {
+            Assert.True(File.Exists(Path.Combine(output, image)));
+            Assert.False(File.Exists(Path.Combine(output, "zh-CN", image)));
+            Assert.Contains(tag, File.ReadAllText(Path.Combine(output, "zh-CN/index.html")), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains($"Referenced localized media output is missing: {image}", worker.Output, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public async Task WorktreeBuild_MatchesInProcessOutputs_ForSharedAssets()
     {

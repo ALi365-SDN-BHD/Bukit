@@ -324,7 +324,7 @@ internal static class HtmlMediaReferenceScanner
 
             CollectUrlValueIfRequested(urlValues, attributeName, html.AsSpan(valueStart, valueLength));
 
-            if (TryClassify(tagName, attributeName, html, valueStart, valueLength, includeAllAnchorHrefs, out var kind))
+            if (TryClassify(tagName, attributeName, html.AsSpan(valueStart, valueLength), includeAllAnchorHrefs, out var kind))
             {
                 references ??= new List<HtmlMediaReference>(4);
                 references.Add(new HtmlMediaReference(
@@ -336,12 +336,10 @@ internal static class HtmlMediaReferenceScanner
         }
     }
 
-    private static bool TryClassify(
+    internal static bool TryClassify(
         ReadOnlySpan<char> tagName,
         ReadOnlySpan<char> attributeName,
-        string html,
-        int valueStart,
-        int valueLength,
+        ReadOnlySpan<char> value,
         bool includeAllAnchorHrefs,
         out HtmlMediaReferenceKind kind)
     {
@@ -380,7 +378,7 @@ internal static class HtmlMediaReferenceScanner
         {
             if (attributeName.Equals("href", StringComparison.OrdinalIgnoreCase))
             {
-                if (includeAllAnchorHrefs || IsImageHrefValue(html, valueStart, valueLength))
+                if (includeAllAnchorHrefs || IsImageHrefValue(value))
                 {
                     kind = HtmlMediaReferenceKind.Url;
                     return true;
@@ -446,20 +444,18 @@ internal static class HtmlMediaReferenceScanner
         }
 
         var trimmed = value.Trim();
-        return IsImageHrefValue(trimmed, 0, trimmed.Length);
+        return IsImageHrefValue(trimmed);
     }
 
     /// <summary>
-    /// Returns true if <paramref name="html"/>[valueStart..valueStart+valueLength] looks like
+    /// Returns true if <paramref name="value"/> looks like
     /// an http(s) URL whose path ends in a known image extension (optionally followed by a query).
     /// Allocation-free; does not invoke <see cref="System.Net.WebUtility.HtmlDecode"/> because the
     /// scheme and extension portions of a URL never contain HTML entities in practice.
     /// </summary>
-    private static bool IsImageHrefValue(string html, int valueStart, int valueLength)
+    private static bool IsImageHrefValue(ReadOnlySpan<char> value)
     {
-        if (valueLength < 8) return false; // shortest viable: "http://a"
-
-        var value = html.AsSpan(valueStart, valueLength);
+        if (value.Length < 8) return false; // shortest viable: "http://a"
 
         if (!value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
             && !value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
